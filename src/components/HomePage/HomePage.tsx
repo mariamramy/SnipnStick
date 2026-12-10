@@ -21,22 +21,29 @@ export default function HomePage() {
     }
 
     useEffect(() => {
-        loadData()
-    }, []) // eslint-disable-line react-hooks/exhaustive-deps
+        // Run after the effect returns, so no state is set synchronously inside it
+        // (the react-hooks/set-state-in-effect lint rule).
+        void Promise.resolve().then(loadData)
+    }, [])
 
     return (
         <div className="home-page">
-            <CreateFolderButton onFolderCreated={loadData} />
+            <div className="home-header">
+                <h1>Library</h1>
+                <CreateFolderButton onFolderCreated={loadData} />
+            </div>
             <div className="folder-grid">
-                {folders.map((folder) => (
+                {folders.map((folder, index) => (
                     <FolderCard
                         key={folder.id}
                         folder={folder}
                         stickers={stickers.filter(s => s.folderId === folder.id)}
+                        isFirst={index === 0}
+                        isLast={index === folders.length - 1}
                         onClick={(id) => {
                             navigate(`/folder/${id}`)
                         }}
-                        onRenamed={loadData}
+                        onChanged={loadData}
                     />
                 ))}
             </div>

@@ -1,6 +1,41 @@
 import { v4 as uuidv4 } from 'uuid'
-import { type Sticker } from '../types'
+import { type Sticker, type StyleSettings, type EnhancementSettings } from '../types'
 import { db } from '../db/database'
+import { enhanceImage, isNeutral } from './enhancement'
+import { renderStyledImage } from './dieCutStyling'
+import { getImageSize } from '../utils/image'
+
+// ── Image pipeline ───────────────────────────────────────────────────────
+// originalPng → bgRemovedPng (AI + brush) → enhancedPng → styledPng
+// Every stage is stored, and each stage is always rebuilt from the stage
+// before it, never from its own previous output. That is what makes editing
+// non-destructive: changing an early stage just re-runs the later ones.
+
+// The image the brush edits: the clean cut-out, before enhancement or styling.
+function getCutoutImage(s: Sticker): Blob {
+    return s.bgRemovedPng ?? s.originalPng
+}
+
+// The image styling is applied on top of.
+function getStyleSource(s: Sticker): Blob {
+    return s.enhancedPng ?? getCutoutImage(s)
+}
+
+// Re-runs enhancement (if the sticker has settings) and styling (if it has
+// settings) from the cut-out, and refreshes the stored pixel size.
+async function rebuildDownstream(s: Sticker): Promise<Sticker> {
+    const next = { ...s }
+    next.enhancedPng = next.enhancementSettings
+        ? await enhanceImage(getCutoutImage(next), next.enhancementSettings)
+        : null
+    next.styledPng = next.styleSettings
+        ? await renderStyledImage(getStyleSource(next), next.styleSettings)
+        : null
+    const size = await getImageSize(stickerService.getFinalImage(next))
+    next.widthPx = size.width
+    next.heightPx = size.height
+    return next
+}
 
 export const stickerService = {
     async createSticker(stickerName: string, folderId: string, originalPng: Blob, widthPx: number, heightPx: number): Promise<Sticker> {
@@ -27,22 +62,74 @@ export const stickerService = {
     getStickerById(id: string): Promise<Sticker | undefined> {
         return db.stickers.get(id)
     },
+    // The most finished stage that exists. This is what lists, canvases and exports show.
+    getFinalImage(s: Sticker): Blob {
+        return s.styledPng ?? s.enhancedPng ?? s.bgRemovedPng ?? s.originalPng
+    },
+    getCutoutImage,
     async updateSticker(sticker: Sticker): Promise<void> {
         await db.stickers.put(sticker)
-    },  
+    },
+    // Save a new cut-out (after AI removal or a brush stroke) and rebuild the later stages.
+    async saveCutout(sticker: Sticker, cutout: Blob, isRawAiResult = false): Promise<Sticker> {
+        const base: Sticker = {
+            ...sticker,
+            bgRemovedPng: cutout,
+            bgRemovedRawPng: isRawAiResult ? cutout : sticker.bgRemovedRawPng
+        }
+        const updated = await rebuildDownstream(base)
+        await db.stickers.put(updated)
+        return updated
+    },
+    async saveEnhancement(sticker: Sticker, settings: EnhancementSettings): Promise<Sticker> {
+        const base: Sticker = { ...sticker, enhancementSettings: isNeutral(settings) ? null : { ...settings } }
+        const updated = await rebuildDownstream(base)
+        await db.stickers.put(updated)
+        return updated
+    },
+    async revertEnhancement(sticker: Sticker): Promise<Sticker> {
+        return stickerService.saveEnhancement(sticker, { denoiseIntensity: 0, upscaleFactor: 1, sharpness: 0, brightness: 0, contrast: 0, saturation: 0 })
+    },
+    async saveStyle(sticker: Sticker, settings: StyleSettings | null): Promise<Sticker> {
+        const base: Sticker = { ...sticker, styleSettings: settings ? { ...settings } : null }
+        const updated = await rebuildDownstream(base)
+        await db.stickers.put(updated)
+        return updated
+    },
     async moveSticker(stickerId: string, newFolderId: string): Promise<void> {
         await db.stickers.update(stickerId, { folderId: newFolderId })
     },
     async renameSticker(stickerId: string, newName: string): Promise<void> {
         await db.stickers.update(stickerId, { name: newName })
     },
+    async duplicateSticker(stickerId: string): Promise<Sticker | undefined> {
+        const s = await db.stickers.get(stickerId)
+        if (!s) return undefined
+        // Blobs are immutable, so sharing them between two records is safe.
+        const copy: Sticker = { ...s, id: uuidv4(), name: `${s.name} copy`, createdAt: Date.now(), tags: [...s.tags] }
+        await db.stickers.add(copy)
+        return copy
+    },
     async deleteSticker(stickerId: string): Promise<void> {
         await db.stickers.delete(stickerId)
+        // Remove it from any canvas too, so canvases never point at a missing sticker.
+        await db.objectCanvases.toCollection().modify((c) => {
+            c.placements = c.placements.filter((p) => p.stickerId !== stickerId)
+        })
+        await db.printCanvases.toCollection().modify((c) => {
+            c.placements = c.placements.filter((p) => p.stickerId !== stickerId)
+        })
+    },
+    // How many canvases use this sticker. Used to warn before deleting.
+    async countCanvasUses(stickerId: string): Promise<number> {
+        const objects = await db.objectCanvases.filter((c) => c.placements.some((p) => p.stickerId === stickerId)).count()
+        const prints = await db.printCanvases.filter((c) => c.placements.some((p) => p.stickerId === stickerId)).count()
+        return objects + prints
     },
     async getAllStickersbyFolder(id: string): Promise<Sticker[]> {
-        return await db.stickers.where('folderId').equals(id).toArray()
+        return (await db.stickers.where('folderId').equals(id).toArray()).sort((a, b) => a.createdAt - b.createdAt)
     },
     async getAllStickers(): Promise<Sticker[]> {
-    return await db.stickers.toArray()
-}
+        return await db.stickers.toArray()
+    }
 }

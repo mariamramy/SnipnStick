@@ -10,3 +10,12 @@
   gap: 24px;
   margin-top: 24px;
 }
+.home-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  justify-content: space-between;
+}
+
+.folder-grid { margin-top: 40px; row-gap: 40px; }
