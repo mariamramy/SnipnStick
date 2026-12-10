@@ -21,9 +21,26 @@ const SLIDERS: { key: keyof Omit<EnhancementSettings, 'upscaleFactor'>, label: s
     { key: 'saturation', label: 'Saturation', min: -100, max: 100 }
 ]
 
+// One-tap looks. Each sets the five sliders; upscale is left as it is.
+type Look = Omit<EnhancementSettings, 'upscaleFactor'>
+const PRESETS: { name: string, look: Look }[] = [
+    { name: 'Original', look: { denoiseIntensity: 0, sharpness: 0, brightness: 0, contrast: 0, saturation: 0 } },
+    { name: 'Auto', look: { denoiseIntensity: 15, sharpness: 25, brightness: 4, contrast: 10, saturation: 12 } },
+    { name: 'Vivid', look: { denoiseIntensity: 10, sharpness: 30, brightness: 5, contrast: 22, saturation: 40 } },
+    { name: 'Soft', look: { denoiseIntensity: 40, sharpness: 0, brightness: 8, contrast: -10, saturation: -5 } },
+    { name: 'Crisp', look: { denoiseIntensity: 0, sharpness: 60, brightness: 0, contrast: 15, saturation: 0 } },
+    { name: 'B&W', look: { denoiseIntensity: 10, sharpness: 20, brightness: 0, contrast: 20, saturation: -100 } }
+]
+const matches = (s: EnhancementSettings, l: Look) => SLIDERS.every(({ key }) => s[key] === l[key])
+
 export default function EnhancementPanel({ sticker, onPreview, onSaved, onBeforeChange, onClose }: EnhancementPanelProps) {
     const [settings, setSettings] = useState<EnhancementSettings>(sticker.enhancementSettings ?? DEFAULT_ENHANCEMENT)
     const [isSaving, setIsSaving] = useState(false)
+    // Fine-tune sliders start folded away, unless the saved settings were hand-tuned.
+    const [showSliders, setShowSliders] = useState(() => {
+        const start = sticker.enhancementSettings ?? DEFAULT_ENHANCEMENT
+        return !PRESETS.some((p) => matches(start, p.look))
+    })
     const [cutoutSize, setCutoutSize] = useState<{ width: number, height: number } | null>(null)
     const cutout = stickerService.getCutoutImage(sticker)
 
@@ -72,8 +89,17 @@ export default function EnhancementPanel({ sticker, onPreview, onSaved, onBefore
 
     return (
         <div className="enhancement-panel">
-            <h3>Enhance</h3>
-            {SLIDERS.map(({ key, label, min, max }) => (
+            <div className="preset-row" role="radiogroup" aria-label="Looks">
+                {PRESETS.map((p) => (
+                    <button key={p.name} role="radio" aria-checked={matches(settings, p.look)}
+                        className={`preset ${matches(settings, p.look) ? 'active' : ''}`}
+                        onClick={() => set(p.look)}>{p.name}</button>
+                ))}
+            </div>
+            <button className="more-toggle" onClick={() => setShowSliders(!showSliders)} aria-expanded={showSliders}>
+                {showSliders ? 'Hide adjustments ▴' : 'More adjustments ▾'}
+            </button>
+            {showSliders && SLIDERS.map(({ key, label, min, max }) => (
                 <label key={key} className="enhancement-row">
                     <span>{label} <b>{settings[key]}</b></span>
                     <input type="range" min={min} max={max} value={settings[key]} onChange={(e) => set({ [key]: Number(e.target.value) })} />
@@ -94,10 +120,8 @@ export default function EnhancementPanel({ sticker, onPreview, onSaved, onBefore
                     {safeFactor < settings.upscaleFactor && ' Limited to keep the image within what iPad Safari can handle.'}
                 </p>
             )}
-            <p className="hint">Preview shows color and detail changes. Upscaling is applied when you save.</p>
             <div className="enhancement-actions">
-                <button onClick={() => setSettings(DEFAULT_ENHANCEMENT)}>Reset all</button>
-                {sticker.enhancedPng && <button onClick={() => void handleRevert()} disabled={isSaving}>Undo enhancement</button>}
+                {sticker.enhancedPng && <button onClick={() => void handleRevert()} disabled={isSaving}>Remove enhancement</button>}
                 <button onClick={onClose}>Cancel</button>
                 <button className="primary" onClick={() => void handleSave()} disabled={isSaving}>{isSaving ? 'Saving...' : 'Save'}</button>
             </div>

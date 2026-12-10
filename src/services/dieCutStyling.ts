@@ -3,8 +3,11 @@
 // the sticker's actual silhouette (like a sticker die-cut line), with
 // smooth, round edges rather than blocky/faceted ones.
 
+import { canvasToBlob, createCanvas, loadImage } from '../utils/image'
+import { runPixelJob } from '../workers/runPixelJob'
+
 const ALPHA_THRESHOLD = 24 // pixels with alpha above this count as "sticker"
-const EDGE_FEATHER_PX = 1.5 // how soft the final outer edge is (bigger = smoother, blurrier edge)
+const EDGE_FEATHER_PX = 1 // anti-aliasing width of each ring edge, in pixels (1 = crisp but not jagged)
 const MASK_SMOOTH_PASSES = 1 // light blur on the silhouette mask to remove single-pixel notches
 const OUTLINE_SMOOTHING_PX = 3 // blur radius applied to the distance field itself — smooths the actual contour/curve of the outline, not just individual pixels. Bigger = rounder line, but can soften sharp points.
 
@@ -172,115 +175,119 @@ function smoothDistanceField(dist: Float64Array<ArrayBufferLike>, width: number,
     return result
 }
 
+export interface DieCutSettings { paddingPx: number; paddingColor: string; outlineWidthPx: number; outlineColor: string }
+
+export interface RingLayer { data: Uint8ClampedArray, width: number, height: number, expand: number }
+
 /**
- * Renders the sticker with die-cut style padding/outline that follows the
- * sticker's silhouette, instead of a rectangular border.
+ * The pixel math of the die-cut, with no DOM use, so it can run in a Web
+ * Worker (see workers/pixelWorker.ts) and keep the screen smooth.
+ * Input: the sticker's RGBA pixels. Output: the padding+outline ring on a
+ * canvas `expand` px bigger on each side (the sticker is drawn on top later).
  */
-export async function renderStyledImage(
-    source: Blob,
-    settings: { paddingPx: number; paddingColor: string; outlineWidthPx: number; outlineColor: string }
-): Promise<Blob> {
-    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const img = new Image()
-        const url = URL.createObjectURL(source)
-        img.onload = () => { URL.revokeObjectURL(url); resolve(img) }
-        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Failed to load sticker image')) }
-        img.src = url
-    })
-
-    const w = image.naturalWidth
-    const h = image.naturalHeight
-
-    // Draw the sticker onto an off-screen canvas so we can read its pixels
-    // (specifically, the alpha channel — that's what defines "the umbrella shape").
-    const sourceCanvas = document.createElement('canvas')
-    sourceCanvas.width = w
-    sourceCanvas.height = h
-    const sourceCtx = sourceCanvas.getContext('2d')
-    if (!sourceCtx) throw new Error('Unable to create drawing context')
-    sourceCtx.drawImage(image, 0, 0)
-    const sourceData = sourceCtx.getImageData(0, 0, w, h)
-
+export function buildRingLayer(source: Uint8ClampedArray, w: number, h: number, settings: DieCutSettings): RingLayer {
     const paddingPx = Math.max(0, Math.round(settings.paddingPx))
     const outlineWidthPx = Math.max(0, Math.round(settings.outlineWidthPx))
     const expand = paddingPx + outlineWidthPx // how much bigger the canvas needs to be on each side
-
     const newW = w + expand * 2
     const newH = h + expand * 2
+    if (expand === 0) return { data: new Uint8ClampedArray(newW * newH * 4), width: newW, height: newH, expand }
 
-    const canvas = document.createElement('canvas')
-    canvas.width = newW
-    canvas.height = newH
-    const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('Unable to create drawing context')
-
-    if (expand > 0) {
-        // Step 1: build the silhouette mask on the LARGER canvas
-        // (the umbrella sits in the middle, offset by `expand` on each side).
-        let mask: Uint8Array<ArrayBufferLike> = new Uint8Array(newW * newH)
-        for (let y = 0; y < h; y++) {
-            for (let x = 0; x < w; x++) {
-                const alpha = sourceData.data[(y * w + x) * 4 + 3]
-                if (alpha > ALPHA_THRESHOLD) {
-                    mask[(y + expand) * newW + (x + expand)] = 1
-                }
+    // Step 1: build the silhouette mask on the LARGER canvas
+    // (the umbrella sits in the middle, offset by `expand` on each side).
+    let mask: Uint8Array<ArrayBufferLike> = new Uint8Array(newW * newH)
+    for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+            const alpha = source[(y * w + x) * 4 + 3]
+            if (alpha > ALPHA_THRESHOLD) {
+                mask[(y + expand) * newW + (x + expand)] = 1
             }
         }
-
-        // Step 1b: smooth away single-pixel notches along the edge so
-        // they don't get baked into the outline as tiny bumps.
-        if (MASK_SMOOTH_PASSES > 0) {
-            mask = smoothMask(mask, newW, newH, MASK_SMOOTH_PASSES)
-        }
-
-        // Step 2: for every pixel, how far is it from the umbrella's edge?
-        // (exact distance, not an 8-direction approximation — this is
-        // what keeps curved edges looking round instead of faceted.)
-        const sqDist = exactDistanceTransform(mask, newW, newH)
-        let dist: Float64Array<ArrayBufferLike> = new Float64Array(sqDist.length)
-        for (let i = 0; i < sqDist.length; i++) dist[i] = Math.sqrt(sqDist[i])
-
-        // Step 2b: smooth the CONTOUR itself, not just individual pixels —
-        // this is what rounds off wobbles along the outline's curve.
-        dist = smoothDistanceField(dist, newW, newH, OUTLINE_SMOOTHING_PX)
-
-        // Step 3: turn that distance map into colored rings.
-        //   distance <= paddingPx                         -> padding color
-        //   paddingPx < distance <= paddingPx+outlineWidth -> outline color
-        //   distance > paddingPx+outlineWidth              -> transparent
-        const [pr, pg, pb] = hexToRgb(settings.paddingColor)
-        const [orr, og, ob] = hexToRgb(settings.outlineColor)
-        const outerRadius = paddingPx + outlineWidthPx
-        const layer = ctx.createImageData(newW, newH)
-
-        for (let i = 0; i < newW * newH; i++) {
-            const d = dist[i]
-
-            // Soft edge (width controlled by EDGE_FEATHER_PX) so the ring
-            // doesn't look jagged/pixelated or stair-stepped.
-            const outerCoverage = clamp((outerRadius - d) / EDGE_FEATHER_PX + 0.5, 0, 1)
-            if (outerCoverage <= 0) continue
-
-            const paddingCoverage = clamp((paddingPx - d) / EDGE_FEATHER_PX + 0.5, 0, 1)
-
-            const idx = i * 4
-            // Blend between outline color and padding color depending on
-            // which ring this pixel falls in.
-            layer.data[idx] = orr + (pr - orr) * paddingCoverage
-            layer.data[idx + 1] = og + (pg - og) * paddingCoverage
-            layer.data[idx + 2] = ob + (pb - ob) * paddingCoverage
-            layer.data[idx + 3] = Math.round(outerCoverage * 255)
-        }
-        ctx.putImageData(layer, 0, 0)
     }
 
-    // Step 4: paste the original sticker back on top, centered.
-    ctx.drawImage(image, expand, expand, w, h)
+    // Step 1b: smooth away single-pixel notches along the edge so
+    // they don't get baked into the outline as tiny bumps.
+    if (MASK_SMOOTH_PASSES > 0) {
+        mask = smoothMask(mask, newW, newH, MASK_SMOOTH_PASSES)
+    }
 
-    return await new Promise((resolve, reject) => {
-        canvas.toBlob((blob) => {
-            if (!blob) { reject(new Error('Unable to create styled sticker image')); return }
-            resolve(blob)
-        }, 'image/png')
-    })
+    // Step 2: for every pixel, how far is it from the umbrella's edge?
+    // (exact distance, not an 8-direction approximation — this is
+    // what keeps curved edges looking round instead of faceted.)
+    // SIGNED distance: positive outside the sticker, negative inside.
+    // Why signed: an unsigned field is flat (0) inside and slopes up outside,
+    // a sharp crease right at the sticker's edge. Smoothing that crease
+    // flattened the slope, so small paddings (whose edge sits near the
+    // crease) came out blurry. A signed field slopes evenly through the
+    // edge, so smoothing keeps every ring edge sharp.
+    const outside = exactDistanceTransform(mask, newW, newH)
+    const inverse = new Uint8Array(mask.length)
+    for (let i = 0; i < mask.length; i++) inverse[i] = mask[i] ? 0 : 1
+    const inside = exactDistanceTransform(inverse, newW, newH)
+    let dist: Float64Array<ArrayBufferLike> = new Float64Array(outside.length)
+    for (let i = 0; i < outside.length; i++) {
+        dist[i] = mask[i] ? 0.5 - Math.sqrt(inside[i]) : Math.sqrt(outside[i]) - 0.5
+    }
+
+    // Step 2b: smooth the CONTOUR itself, not just individual pixels —
+    // this is what rounds off wobbles along the outline's curve.
+    // Small paddings get less smoothing, so they keep the shape's detail.
+    dist = smoothDistanceField(dist, newW, newH, Math.min(OUTLINE_SMOOTHING_PX, Math.max(1, paddingPx / 3)))
+
+    // Step 3: turn that distance map into colored rings.
+    //   distance <= paddingPx                         -> padding color
+    //   paddingPx < distance <= paddingPx+outlineWidth -> outline color
+    //   distance > paddingPx+outlineWidth              -> transparent
+    const [pr, pg, pb] = hexToRgb(settings.paddingColor)
+    const [orr, og, ob] = hexToRgb(settings.outlineColor)
+    const outerRadius = paddingPx + outlineWidthPx
+    const layer = { data: new Uint8ClampedArray(newW * newH * 4) }
+
+    for (let i = 0; i < newW * newH; i++) {
+        const d = dist[i]
+        if (d > outerRadius + 2) continue
+
+        // Anti-alias over ~1 pixel. Divided by how fast the distance changes
+        // here (its slope), so the edge is the same width everywhere.
+        const x = i % newW, y = (i - x) / newW
+        const gx = (dist[y * newW + Math.min(newW - 1, x + 1)] - dist[y * newW + Math.max(0, x - 1)]) / 2
+        const gy = (dist[Math.min(newH - 1, y + 1) * newW + x] - dist[Math.max(0, y - 1) * newW + x]) / 2
+        const feather = EDGE_FEATHER_PX * Math.max(0.5, Math.hypot(gx, gy))
+        const outerCoverage = clamp((outerRadius - d) / feather + 0.5, 0, 1)
+        if (outerCoverage <= 0) continue
+
+        const paddingCoverage = outlineWidthPx > 0 ? clamp((paddingPx - d) / feather + 0.5, 0, 1) : 1
+
+        const idx = i * 4
+        // Blend between outline color and padding color depending on
+        // which ring this pixel falls in.
+        layer.data[idx] = orr + (pr - orr) * paddingCoverage
+        layer.data[idx + 1] = og + (pg - og) * paddingCoverage
+        layer.data[idx + 2] = ob + (pb - ob) * paddingCoverage
+        layer.data[idx + 3] = Math.round(outerCoverage * 255)
+    }
+    return { data: layer.data, width: newW, height: newH, expand }
+}
+
+/**
+ * Renders the sticker with die-cut style padding/outline that follows the
+ * sticker's silhouette, instead of a rectangular border.
+ * The heavy part runs in a background worker when the browser allows it.
+ */
+export async function renderStyledImage(source: Blob, settings: DieCutSettings): Promise<Blob> {
+    const image = await loadImage(source)
+    const w = image.naturalWidth
+    const h = image.naturalHeight
+    const [sourceCanvas, sourceCtx] = createCanvas(w, h)
+    sourceCtx.drawImage(image, 0, 0)
+    const pixels = sourceCtx.getImageData(0, 0, w, h).data
+
+    const ring = await runPixelJob<RingLayer>('dieCut', { pixels, width: w, height: h, settings },
+        () => buildRingLayer(pixels, w, h, settings))
+
+    const [canvas, ctx] = createCanvas(ring.width, ring.height)
+    if (ring.expand > 0) ctx.putImageData(new ImageData(new Uint8ClampedArray(ring.data), ring.width, ring.height), 0, 0)
+    // Paste the original sticker back on top, centered.
+    ctx.drawImage(sourceCanvas, ring.expand, ring.expand)
+    return canvasToBlob(canvas)
 }

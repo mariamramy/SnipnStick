@@ -4,13 +4,16 @@ import { stickerService } from '../../services/sticker'
 import { folderService } from '../../services/folder'
 import { type CropRegion, type Folder, type Sticker, type StyleSettings } from '../../types'
 import { useObjectUrl } from '../../hooks/useObjectUrl'
-import { useElementWidth } from '../../hooks/useElementWidth'
+import { useElementSize } from '../../hooks/useElementSize'
 import { canvasToBlob, downloadBlob, loadImage, safeFileName } from '../../utils/image'
 import EnhancementPanel from '../Enhancement/EnhancementPanel'
 import ZoomPan from '../ZoomPan/ZoomPan'
 import CropOverlay, { type CropTool } from '../Crop/CropOverlay'
 import ToolIcon, { type IconName } from './ToolIcon'
 import LayersWorkspace from '../Layers/LayersWorkspace'
+import ColorField from './ColorField'
+import MoreMenu from '../Menu/MoreMenu'
+import { confirmAction, toast } from '../Feedback/feedback'
 import { layerService } from '../../services/layers'
 import './StickerEditor.css'
 
@@ -18,8 +21,7 @@ const DEFAULT_STYLE_SETTINGS: StyleSettings = {
     paddingPx: 0,
     paddingColor: '#ffffff',
     outlineColor: '#000000',
-    outlineWidthPx: 0,
-    cornerStyle: 'sharp'
+    outlineWidthPx: 0
 }
 
 type Mode = 'view' | 'crop' | 'brush' | 'enhance' | 'style' | 'layers'
@@ -49,17 +51,20 @@ export default function StickerEditor() {
     const [history, setHistory] = useState<Sticker[]>([])
     const [styleSettings, setStyleSettings] = useState<StyleSettings>(DEFAULT_STYLE_SETTINGS)
     const [enhancePreview, setEnhancePreview] = useState<Blob | null>(null)
+    const [stylePreview, setStylePreview] = useState<Blob | null>(null)
     const [cropTool, setCropTool] = useState<CropTool>('rect')
     const [cropRegion, setCropRegion] = useState<CropRegion | null>(null)
     const [isRenaming, setIsRenaming] = useState(false)
     const [nameDraft, setNameDraft] = useState('')
     const [imageSize, setImageSize] = useState<{ w: number, h: number } | null>(null)
-    const [areaRef, areaWidth] = useElementWidth()
+    const [areaRef, area] = useElementSize()
     const canvasRef = useRef<HTMLCanvasElement>(null)
     const restoreCanvasRef = useRef<HTMLCanvasElement | null>(null)
     const cursorRef = useRef<HTMLDivElement>(null)
     const isDrawing = useRef(false)
-    const lastPoint = useRef<{ x: number, y: number } | null>(null)
+    const lastPoint = useRef<{ x: number, y: number, r: number } | null>(null)
+    const activePointer = useRef<number | null>(null)
+    const penSeen = useRef(false)
     const strokeSnapshot = useRef<ImageData | null>(null)
     // Brush undo/redo: whole-canvas snapshots, kept in memory while the brush is open.
     const brushUndo = useRef<ImageData[]>([])
@@ -73,6 +78,7 @@ export default function StickerEditor() {
     const displayBlob = sticker
         ? mode === 'crop' || mode === 'brush' ? stickerService.getCutoutImage(sticker)
             : mode === 'enhance' && enhancePreview ? enhancePreview
+            : mode === 'style' && stylePreview ? stylePreview
                 : stickerService.getFinalImage(sticker)
         : null
     const displayUrl = useObjectUrl(displayBlob)
@@ -109,11 +115,25 @@ export default function StickerEditor() {
         return () => { cancelled = true }
     }, [displayBlob])
 
-    // Fit the image into the work area: full width, at most ~60% of the screen height.
+    // Die-cut: live preview while the sliders/colors change (small copy, 150 ms after the last change).
+    useEffect(() => {
+        if (mode !== 'style' || !sticker) return
+        let cancelled = false
+        const timer = window.setTimeout(() => {
+            stickerService.previewStyle(sticker, styleSettings)
+                .then((blob) => { if (!cancelled) setStylePreview(blob) })
+                .catch(() => { /* keep the last preview */ })
+        }, 150)
+        return () => { cancelled = true; window.clearTimeout(timer) }
+    }, [mode, sticker, styleSettings])
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- clear the preview when leaving the tool
+    useEffect(() => { if (mode !== 'style') setStylePreview(null) }, [mode])
+
+    // Fit the image into the work area: the space between the header and the
+    // tools, whatever is left of the screen (it changes as tool panels open).
     // Small images are scaled UP to fill it (max 4×), so they are easy to work on.
-    const maxH = typeof window !== 'undefined' ? window.innerHeight * 0.6 : 600
-    const fit = imageSize && areaWidth > 0
-        ? Math.min((areaWidth - 32) / imageSize.w, maxH / imageSize.h, 4)
+    const fit = imageSize && area.width > 0 && area.height > 0
+        ? Math.min((area.width - 24) / imageSize.w, (area.height - 24) / imageSize.h, 4)
         : 0
     const boxW = imageSize ? Math.round(imageSize.w * fit) : 0
     const boxH = imageSize ? Math.round(imageSize.h * fit) : 0
@@ -186,7 +206,7 @@ export default function StickerEditor() {
     const tint = isErasing ? '239, 68, 68' : '34, 197, 94'
 
     // ── Brush (pointer events: mouse, finger and Apple Pencil) ──
-    const toCanvasPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const toCanvasPoint = (e: { clientX: number, clientY: number }) => {
         const canvas = canvasRef.current!
         const rect = canvas.getBoundingClientRect()
         return {
@@ -195,17 +215,17 @@ export default function StickerEditor() {
         }
     }
 
-    const dab = (ctx: CanvasRenderingContext2D, x: number, y: number) => {
+    const dab = (ctx: CanvasRenderingContext2D, x: number, y: number, r: number) => {
         if (isErasing) {
             ctx.globalAlpha = brushOpacity
             ctx.globalCompositeOperation = 'destination-out'
             ctx.beginPath()
-            ctx.arc(x, y, brushSize, 0, Math.PI * 2)
+            ctx.arc(x, y, r, 0, Math.PI * 2)
             ctx.fill()
         } else if (restoreCanvasRef.current) {
             ctx.save()
             ctx.beginPath()
-            ctx.arc(x, y, brushSize, 0, Math.PI * 2)
+            ctx.arc(x, y, r, 0, Math.PI * 2)
             ctx.clip()
             ctx.globalAlpha = brushOpacity
             ctx.drawImage(restoreCanvasRef.current, 0, 0)
@@ -215,26 +235,45 @@ export default function StickerEditor() {
         ctx.globalAlpha = 1
     }
 
+    // Apple Pencil: pressing harder makes the brush bigger (30%–120% of the size slider).
+    const radiusFor = (pointerType: string, pressure: number) =>
+        pointerType === 'pen' && pressure > 0 ? Math.max(0.5, brushSize * (0.3 + 0.9 * pressure)) : brushSize
+
     const paint = (e: React.PointerEvent<HTMLCanvasElement>) => {
         placeCursor(e.clientX, e.clientY)
-        if (!isDrawing.current || !canvasRef.current) return
+        if (!isDrawing.current || !canvasRef.current || e.pointerId !== activePointer.current) return
         const ctx = canvasRef.current.getContext('2d')
         if (!ctx) return
-        const p = toCanvasPoint(e)
-        // A fast finger skips pixels between events, so fill the gap with dabs
-        // spaced a quarter of the brush apart. Otherwise strokes look dotted.
-        const from = lastPoint.current ?? p
-        const dist = Math.hypot(p.x - from.x, p.y - from.y)
-        const steps = Math.max(1, Math.ceil(dist / Math.max(1, brushSize / 4)))
-        for (let i = 1; i <= steps; i++) {
-            dab(ctx, from.x + ((p.x - from.x) * i) / steps, from.y + ((p.y - from.y) * i) / steps)
+        // The Pencil reports up to 240 points a second, but the browser hands us one
+        // event per screen frame. getCoalescedEvents gives the in-between points too.
+        const native = e.nativeEvent
+        const samples = typeof native.getCoalescedEvents === 'function' && native.getCoalescedEvents().length > 0
+            ? native.getCoalescedEvents() : [native]
+        for (const ev of samples) {
+            const p = toCanvasPoint(ev)
+            const r = radiusFor(e.pointerType, ev.pressure)
+            // A fast stroke skips pixels between events, so fill the gap with dabs
+            // spaced a quarter of the brush apart. Otherwise strokes look dotted.
+            const from = lastPoint.current ?? { ...p, r }
+            const dist = Math.hypot(p.x - from.x, p.y - from.y)
+            const steps = Math.max(1, Math.ceil(dist / Math.max(1, Math.min(r, from.r) / 4)))
+            for (let i = 1; i <= steps; i++) {
+                const t = i / steps
+                dab(ctx, from.x + (p.x - from.x) * t, from.y + (p.y - from.y) * t, from.r + (r - from.r) * t)
+            }
+            lastPoint.current = { ...p, r }
         }
-        lastPoint.current = p
     }
 
     const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
         if (mode !== 'brush' || !sticker || !canvasRef.current) return
         if (e.pointerType === 'mouse' && e.button !== 0) return
+        // Palm rejection: once the Pencil has been used, fingers don't paint
+        // (a resting palm would leave marks). Fingers still pinch and pan.
+        if (e.pointerType === 'pen') penSeen.current = true
+        if (e.pointerType === 'touch' && penSeen.current) return
+        if (isDrawing.current) return
+        activePointer.current = e.pointerId
         try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* fine without capture */ }
         const canvas = canvasRef.current
         // Kept so a pinch that starts mid-stroke can put the canvas back exactly.
@@ -255,9 +294,10 @@ export default function StickerEditor() {
         setBrushSteps({ undo: brushUndo.current.length, redo: 0 })
     }
     const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-        if (e.pointerType === 'touch') hideCursor()
-        if (!isDrawing.current) return
+        if (e.pointerType === 'touch' || e.pointerType === 'pen') hideCursor()
+        if (!isDrawing.current || e.pointerId !== activePointer.current) return
         isDrawing.current = false
+        activePointer.current = null
         lastPoint.current = null
         if (strokeSnapshot.current) pushUndo(strokeSnapshot.current)
         strokeSnapshot.current = null
@@ -306,8 +346,8 @@ export default function StickerEditor() {
     }
 
     // Nothing was saved yet, so cancelling just closes the brush.
-    const cancelBrush = () => {
-        if (brushUndo.current.length > 0 && !window.confirm('Discard this touch-up?')) return
+    const cancelBrush = async () => {
+        if (brushUndo.current.length > 0 && !await confirmAction({ title: 'Discard this touch-up?', message: 'Your brush strokes since opening Touch up will be lost.', confirmLabel: 'Discard', danger: true })) return
         setMode('view')
     }
 
@@ -332,7 +372,7 @@ export default function StickerEditor() {
 
     const handleRemoveCrop = async () => {
         if (!sticker) return
-        if (sticker.bgRemovedRawPng && !window.confirm('Removing the crop also removes the background removal. You can run it again afterwards. Continue?')) return
+        if (sticker.bgRemovedRawPng && !await confirmAction({ title: 'Remove the crop?', message: 'This also undoes the background removal. You can run it again afterwards, or tap Undo.', confirmLabel: 'Remove crop' })) return
         recordHistory()
         setBusy('Removing crop...')
         try {
@@ -414,6 +454,7 @@ export default function StickerEditor() {
         if (!sticker) return
         await stickerService.moveSticker(sticker.id, folderId)
         setSticker({ ...sticker, folderId })
+        toast(`Moved to ${folders.find((f) => f.id === folderId)?.name ?? "folder"}`)
     }
 
     const handleDuplicate = async () => {
@@ -424,12 +465,9 @@ export default function StickerEditor() {
 
     const handleDeleteSticker = async () => {
         if (!sticker) return
-        const uses = await stickerService.countCanvasUses(sticker.id)
-        const warning = uses > 0
-            ? `"${sticker.name}" is used on ${uses} object/print sheet${uses === 1 ? '' : 's'}. Delete it and remove it from them?`
-            : `Delete "${sticker.name}"?`
-        if (!window.confirm(warning)) return
-        await stickerService.deleteSticker(sticker.id)
+        const restore = await stickerService.deleteStickerUndoable(sticker.id)
+        const id = sticker.id
+        toast(`Deleted "${sticker.name}"`, { label: 'Undo', run: async () => { await restore(); navigate(`/sticker/${id}`) } })
         navigate(sticker.parentId ? `/sticker/${sticker.parentId}` : sticker.folderId ? `/folder/${sticker.folderId}` : '/')
     }
 
@@ -515,14 +553,14 @@ export default function StickerEditor() {
                     <h2 onClick={() => { setNameDraft(sticker.name); setIsRenaming(true) }} title="Tap to rename">{sticker.name}</h2>
                 )}
                 <div className="sticker-editor-header-actions">
-                    {!isLayer && (
-                        <select value={sticker.folderId ?? ''} onChange={(e) => void handleMove(e.target.value)} aria-label="Folder">
-                            {folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-                        </select>
-                    )}
                     <button onClick={() => downloadBlob(stickerService.getFinalImage(sticker), `${safeFileName(sticker.name)}.png`)}>Save PNG</button>
-                    {!isLayer && <button onClick={() => void handleDuplicate()}>Duplicate</button>}
-                    <button className="delete-button" onClick={() => void handleDeleteSticker()}>Delete</button>
+                    <MoreMenu label="More actions" items={[
+                        { label: 'Rename', onSelect: () => { setNameDraft(sticker.name); setIsRenaming(true) } },
+                        { label: 'Duplicate', onSelect: () => void handleDuplicate(), hidden: isLayer },
+                        { label: 'Move to folder', heading: true, hidden: isLayer },
+                        ...folders.map((f) => ({ label: f.name, checked: f.id === sticker.folderId, hidden: isLayer, onSelect: () => void handleMove(f.id) })),
+                        { label: isLayer ? 'Delete layer' : 'Delete sticker', danger: true, onSelect: () => void handleDeleteSticker() }
+                    ]} />
                 </div>
             </div>
 
@@ -540,7 +578,10 @@ export default function StickerEditor() {
                     />
                 )}
                 {mode !== 'layers' && boxW > 0 && displayUrl && (
-                    <ZoomPan width={boxW} height={boxH} scaleRef={zoomRef} onGestureStart={cancelStroke} className="editor-zoom">
+                    <ZoomPan width={boxW} height={boxH} areaWidth={area.width} areaHeight={area.height}
+                        scaleRef={zoomRef} onGestureStart={cancelStroke} className="editor-zoom"
+                        doubleTapZoom={mode !== 'brush' && mode !== 'crop'}
+                        onTwoFingerTap={() => { if (mode === 'brush') undoStroke(); else if (mode !== 'crop' && history.length > 0 && !busy) void handleUndo() }}>
                         <div className="editor-image-box checker" style={{ width: boxW, height: boxH }}>
                             {mode === 'brush' ? (
                                 <>
@@ -591,12 +632,7 @@ export default function StickerEditor() {
                             ))}
                         </div>
                         <p className="tool-hint">
-                            {cropTool === 'free'
-                                ? 'Draw around the part you want to keep. Lift your finger to close the shape.'
-                                : cropTool === 'rect' || cropTool === 'oval'
-                                    ? 'Drag inside to move. Drag any handle to resize; side handles change width or height on their own.'
-                                    : 'Drag inside to move. Drag a corner to resize; it stays a perfect ' + (cropTool === 'circle' ? 'circle.' : 'square.')}
-                            {' '}Two fingers to zoom.
+                            {cropTool === 'free' ? 'Draw around what you want to keep.' : 'Drag to move, handles to resize.'}
                         </p>
                         <div className="tool-actions">
                             {sticker.crop && <button onClick={() => void handleRemoveCrop()} disabled={!!busy}>Remove crop</button>}
@@ -627,7 +663,7 @@ export default function StickerEditor() {
                         <div className="tool-actions">
                             <button className="icon-text" onClick={undoStroke} disabled={brushSteps.undo === 0}><ToolIcon name="undo" /> Undo</button>
                             <button className="icon-text" onClick={redoStroke} disabled={brushSteps.redo === 0}><ToolIcon name="redo" /> Redo</button>
-                            <button onClick={cancelBrush}>Cancel</button>
+                            <button onClick={() => void cancelBrush()}>Cancel</button>
                             <button className="primary" onClick={() => void finishBrush()} disabled={!!busy}>Done</button>
                         </div>
                     </div>
@@ -649,21 +685,18 @@ export default function StickerEditor() {
                     <div className="tool-panel">
                         <div className="toolbar-row">
                             <label className="style-control">
-                                Padding size
+                                Padding size {styleSettings.paddingPx}px
                                 <input type="range" min="0" max="120" value={styleSettings.paddingPx} onChange={(e) => setStyleSettings((prev) => ({ ...prev, paddingPx: Number(e.target.value) }))} />
                             </label>
+
                             <label className="style-control">
-                                Padding color
-                                <input type="color" value={styleSettings.paddingColor} onChange={(e) => setStyleSettings((prev) => ({ ...prev, paddingColor: e.target.value }))} />
-                            </label>
-                            <label className="style-control">
-                                Outline width
+                                Outline width {styleSettings.outlineWidthPx}px
                                 <input type="range" min="0" max="40" value={styleSettings.outlineWidthPx} onChange={(e) => setStyleSettings((prev) => ({ ...prev, outlineWidthPx: Number(e.target.value) }))} />
                             </label>
-                            <label className="style-control">
-                                Outline color
-                                <input type="color" value={styleSettings.outlineColor} onChange={(e) => setStyleSettings((prev) => ({ ...prev, outlineColor: e.target.value }))} />
-                            </label>
+                        </div>
+                        <div className="toolbar-row">
+                            <ColorField label="Padding color" value={styleSettings.paddingColor} onChange={(c) => setStyleSettings((prev) => ({ ...prev, paddingColor: c }))} />
+                            <ColorField label="Outline color" value={styleSettings.outlineColor} onChange={(c) => setStyleSettings((prev) => ({ ...prev, outlineColor: c }))} />
                         </div>
                         <div className="tool-actions">
                             {sticker.styledPng && <button onClick={() => void handleRemoveStyle()} disabled={!!busy}>Remove style</button>}

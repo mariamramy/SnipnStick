@@ -1,8 +1,11 @@
+/* The editor is exactly one screen tall: header, work area (takes all the
+   space that's left), tools. Nothing scrolls except long tool panels. */
 .sticker-editor {
     display: flex;
     flex-direction: column;
-    min-height: calc(100vh - 60px);
-    min-height: calc(100dvh - 60px);
+    height: calc(100vh - 60px);
+    height: calc(100dvh - 60px);
+    overflow: hidden;
     background: var(--bg);
 }
 
@@ -38,9 +41,14 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 16px;
     min-height: 0;
+    overflow: hidden;
+    position: relative;
 }
+
+/* The zoom window fills the work area; its own box has no frame. */
+.sticker-editor-canvas > .zoom-pan { position: absolute; inset: 0; }
+.sticker-editor-canvas > .layers-workspace { position: absolute; inset: 0; overflow: auto; padding: 12px; }
 
 .editor-zoom .zoom-pan-viewport {
     border-radius: var(--radius);
@@ -100,10 +108,12 @@
     padding-bottom: max(12px, env(safe-area-inset-bottom));
     background: var(--surface);
     border-top: 1px solid var(--border);
-    position: sticky;
-    bottom: 0;
     z-index: 20;
+    flex: none;
 }
+
+/* Long panels scroll inside themselves so the picture keeps some room. */
+.sticker-editor-toolbar .tool-panel { max-height: 42dvh; overflow-y: auto; }
 
 .tool-panel {
     display: flex;
@@ -226,3 +236,33 @@ button.primary:hover { background: var(--accent); filter: brightness(1.08); }
 
 .tool-actions .icon-text { display: inline-flex; align-items: center; gap: 6px; }
 .tool-actions .icon-text svg { width: 18px; height: 18px; }
+
+/* Color picker: swatches + custom */
+.color-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text); }
+.color-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.color-swatch {
+    width: 30px;
+    height: 30px;
+    min-width: 0;
+    padding: 0;
+    border-radius: 50%;
+    border: 1px solid rgba(0, 0, 0, 0.18);
+    box-shadow: none;
+    cursor: pointer;
+    position: relative;
+}
+
+.color-swatch.selected { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.color-swatch.custom {
+    background: conic-gradient(#ef4444, #f59e0b, #eab308, #22c55e, #06b6d4, #3b82f6, #a855f7, #ef4444);
+    overflow: hidden;
+}
+
+/* The real input covers the swatch but is invisible, so tapping opens the system picker. */
+.color-swatch.custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+
+.style-preview-note { font-size: 12px; color: var(--text); }
+.toolbar-row .color-swatch.custom { flex: none; width: 30px; min-width: 30px; }
+.toolbar-row .color-field { flex: 1 1 260px; }

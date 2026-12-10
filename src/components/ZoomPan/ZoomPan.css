@@ -44,3 +44,6 @@
 @media (prefers-color-scheme: dark) {
     .zoom-controls { background: rgba(26, 26, 36, 0.92); }
 }
+
+.zoom-controls .zoom-label { display: inline-flex; align-items: center; justify-content: center; color: var(--text-h); }
+.zoom-controls .zoom-fit { font-size: 13px; font-weight: 600; color: var(--accent); }

@@ -1,5 +1,6 @@
 import { type EnhancementSettings } from '../types'
 import { canvasToBlob, createCanvas, loadImage, MAX_CANVAS_PIXELS } from '../utils/image'
+import { runPixelJob } from '../workers/runPixelJob'
 
 // ── Image enhancement ────────────────────────────────────────────────────
 // Fixed order: denoise → upscale → sharpen → brightness/contrast/saturation.
@@ -62,11 +63,11 @@ function blurRgb(data: Uint8ClampedArray, w: number, h: number): Float32Array {
     return out
 }
 
-function denoise(img: ImageData, intensity: number): void {
+// Pure pixel functions below: no DOM, so they also run in the background worker.
+export function denoisePixels(d: Uint8ClampedArray, w: number, h: number, intensity: number): void {
     if (intensity <= 0) return
     const t = intensity / 100
-    const blurred = blurRgb(img.data, img.width, img.height)
-    const d = img.data
+    const blurred = blurRgb(d, w, h)
     for (let p = 0, i = 0; p < blurred.length; p += 3, i += 4) {
         d[i] += (blurred[p] - d[i]) * t
         d[i + 1] += (blurred[p + 1] - d[i + 1]) * t
@@ -75,11 +76,10 @@ function denoise(img: ImageData, intensity: number): void {
 }
 
 // Unsharp mask: push each pixel away from its blurred version.
-function sharpen(img: ImageData, sharpness: number): void {
+function sharpen(d: Uint8ClampedArray, w: number, h: number, sharpness: number): void {
     if (sharpness <= 0) return
     const amount = (sharpness / 100) * 1.5
-    const blurred = blurRgb(img.data, img.width, img.height)
-    const d = img.data
+    const blurred = blurRgb(d, w, h)
     for (let p = 0, i = 0; p < blurred.length; p += 3, i += 4) {
         d[i] += (d[i] - blurred[p]) * amount
         d[i + 1] += (d[i + 1] - blurred[p + 1]) * amount
@@ -87,13 +87,12 @@ function sharpen(img: ImageData, sharpness: number): void {
     }
 }
 
-function adjustColor(img: ImageData, brightness: number, contrast: number, saturation: number): void {
+function adjustColor(d: Uint8ClampedArray, brightness: number, contrast: number, saturation: number): void {
     if (brightness === 0 && contrast === 0 && saturation === 0) return
     const bOffset = brightness * 1.28                 // -128..128
     const c = contrast * 2.55                         // -255..255
     const cFactor = (259 * (c + 255)) / (255 * (259 - c))
     const sFactor = 1 + saturation / 100              // 0..2
-    const d = img.data
     for (let i = 0; i < d.length; i += 4) {
         let r = d[i] + bOffset, g = d[i + 1] + bOffset, b = d[i + 2] + bOffset
         r = cFactor * (r - 128) + 128
@@ -106,10 +105,19 @@ function adjustColor(img: ImageData, brightness: number, contrast: number, satur
     }
 }
 
-function applyPixelFilters(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, fn: (img: ImageData) => void): void {
+export function colorAndSharpen(d: Uint8ClampedArray, w: number, h: number, s: { sharpness: number, brightness: number, contrast: number, saturation: number }): void {
+    sharpen(d, w, h, s.sharpness)
+    adjustColor(d, s.brightness, s.contrast, s.saturation)
+}
+
+// Read the canvas pixels, run a pixel job (in the worker if possible), write them back.
+async function filterCanvas(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, op: string, args: Record<string, number>,
+    local: (d: Uint8ClampedArray) => void): Promise<void> {
     const img = ctx.getImageData(0, 0, canvas.width, canvas.height)
-    fn(img)
-    ctx.putImageData(img, 0, 0)
+    const pixels = img.data
+    const result = await runPixelJob<Uint8ClampedArray>(op, { pixels, width: canvas.width, height: canvas.height, ...args },
+        () => { local(pixels); return pixels })
+    ctx.putImageData(new ImageData(new Uint8ClampedArray(result), canvas.width, canvas.height), 0, 0)
 }
 
 // Largest factor (≤ requested) that keeps the result under the iPad canvas limit.
@@ -152,7 +160,10 @@ export async function enhanceImage(source: Blob, s: EnhancementSettings): Promis
     let [canvas, ctx] = createCanvas(image.naturalWidth, image.naturalHeight)
     ctx.drawImage(image, 0, 0)
 
-    applyPixelFilters(canvas, ctx, (img) => denoise(img, s.denoiseIntensity))
+    if (s.denoiseIntensity > 0) {
+        await filterCanvas(canvas, ctx, 'denoise', { intensity: s.denoiseIntensity },
+            (d) => denoisePixels(d, canvas.width, canvas.height, s.denoiseIntensity))
+    }
 
     const up = upscale(canvas, s.upscaleFactor)
     if (up !== canvas) {
@@ -160,10 +171,11 @@ export async function enhanceImage(source: Blob, s: EnhancementSettings): Promis
         ctx = canvas.getContext('2d')!
     }
 
-    applyPixelFilters(canvas, ctx, (img) => {
-        sharpen(img, s.sharpness)
-        adjustColor(img, s.brightness, s.contrast, s.saturation)
-    })
+    if (s.sharpness > 0 || s.brightness !== 0 || s.contrast !== 0 || s.saturation !== 0) {
+        const c = canvas, cx = ctx
+        await filterCanvas(c, cx, 'colorAndSharpen', { sharpness: s.sharpness, brightness: s.brightness, contrast: s.contrast, saturation: s.saturation },
+            (d) => colorAndSharpen(d, c.width, c.height, s))
+    }
 
     return canvasToBlob(canvas)
 }

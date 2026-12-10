@@ -19,3 +19,41 @@
 }
 
 .folder-grid { margin-top: 40px; row-gap: 40px; }
+
+.home-actions { display: flex; gap: 8px; align-items: center; }
+
+.library-search {
+  width: 100%;
+  margin-top: 20px;
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-h);
+  font-size: 16px; /* 16px stops iPad Safari from zooming in when the box is tapped */
+}
+
+.home-busy, .home-empty { margin-top: 16px; color: var(--text); }
+
+.search-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 16px;
+  margin-top: 24px;
+}
+
+.search-result {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  height: auto;
+  min-width: 0;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.search-result img { width: 100%; aspect-ratio: 1; object-fit: contain; }
+.search-result span { font-size: 14px; color: var(--text-h); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }

@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import NavBar from './components/Layout/NavBar'
+import FeedbackHost from './components/Feedback/FeedbackHost'
 import HomePage from './components/HomePage/HomePage'
 import FolderView from './components/Folder/FolderView'
 import StickerEditor from './components/StickerEditor/StickerEditor'
@@ -22,6 +23,7 @@ function App() {
         <Route path="/print/:sheetId" element={<PrintCanvasEditor />} />
         <Route path="*" element={<HomePage />} />
       </Routes>
+      <FeedbackHost />
     </BrowserRouter>
   )
 }

@@ -11,6 +11,7 @@ import { usePointerDrag } from '../../hooks/usePointerDrag'
 import { downloadBlob, safeFileName } from '../../utils/image'
 import StickerPicker from '../Canvas/StickerPicker'
 import ZoomPan from '../ZoomPan/ZoomPan'
+import { toast } from '../Feedback/feedback'
 import '../Canvas/Canvas.css'
 
 function dpiClass(dpi: number): string {
@@ -190,9 +191,10 @@ export default function PrintCanvasEditor() {
     }
 
     const handleDeleteSheet = async () => {
-        if (!window.confirm(`Delete "${sheet.name}"? The stickers themselves stay in your library.`)) return
+        const copy = { ...sheet, placements }
         await printCanvasService.deletePrintCanvas(sheet.id)
         navigate('/print')
+        toast(`Deleted "${copy.name}"`, { label: 'Undo', run: async () => { await printCanvasService.restorePrintCanvas(copy); navigate(`/print/${copy.id}`) } })
     }
 
     const selected = placements.find((p) => p.id === selectedId) ?? null
@@ -209,7 +211,7 @@ export default function PrintCanvasEditor() {
             <div className="editor-layout">
                 <div className="stage-wrap" ref={stageWrapRef}>
                     {stageWidth > 0 && (
-                        <ZoomPan width={stageWidth} height={stageWidth / sheetAspect} scaleRef={zoomRef} onGestureStart={drag.cancel}>
+                        <ZoomPan width={stageWidth} height={stageWidth / sheetAspect} scaleRef={zoomRef} onGestureStart={drag.cancel} doubleTapZoom>
                         <div className="stage" style={{ width: stageWidth, height: stageWidth / sheetAspect, background: '#fff' }} onPointerDown={() => setSelectedId(null)}>
                             <div className="margin-guide" style={{ left: marginCm * pxPerCm, top: marginCm * pxPerCm, width: printableW * pxPerCm, height: printableH * pxPerCm }} />
                             {placements.map((p) => {
@@ -258,7 +260,7 @@ export default function PrintCanvasEditor() {
                         <h3>Arrange and export</h3>
                         <div className="row">
                             <button onClick={handleAutoArrange} disabled={placements.length === 0}>Auto arrange</button>
-                            <button onClick={() => { if (window.confirm('Remove every sticker from this sheet?')) { commit([]); setUnplaced(new Set()) } }} disabled={placements.length === 0}>Clear</button>
+                            <button onClick={() => { const before = placements; commit([]); setUnplaced(new Set()); toast('Sheet cleared', { label: 'Undo', run: () => commit(before) }) }} disabled={placements.length === 0}>Clear</button>
                         </div>
                         <div className="row">
                             <button onClick={() => void runExport('png')} disabled={!!busy || placements.length === 0}>{busy === 'png' ? 'Exporting...' : 'PNG'}</button>

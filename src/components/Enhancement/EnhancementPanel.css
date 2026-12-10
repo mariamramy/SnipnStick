@@ -32,3 +32,24 @@
 .enhancement-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .enhancement-actions button { min-width: 0; height: 40px; }
 .enhancement-actions .primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+.preset-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.preset-row .preset { min-width: 0; height: 40px; padding: 0 16px; border-radius: 999px; box-shadow: none; }
+.preset-row .preset.active { background: var(--accent-bg); border-color: var(--accent-border); color: var(--accent); font-weight: 600; }
+
+.more-toggle {
+    align-self: flex-start;
+    min-width: 0;
+    height: 32px;
+    padding: 0 4px;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    color: var(--accent);
+    font-size: 14px;
+}
+
+@media (max-width: 600px) {
+    .enhancement-row { grid-template-columns: 1fr auto; }
+    .enhancement-row input[type="range"] { grid-column: 1 / -1; grid-row: 2; }
+}

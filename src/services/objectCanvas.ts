@@ -34,6 +34,9 @@ export const objectCanvasService = {
     async savePlacements(id: string, placements: ObjectPlacement[]): Promise<void> {
         await db.objectCanvases.update(id, { placements, updatedAt: Date.now() })
     },
+    async restoreObjectCanvas(c: ObjectCanvas): Promise<void> {
+        await db.objectCanvases.put(c)
+    },
     async deleteObjectCanvas(id: string): Promise<void> {
         await db.objectCanvases.delete(id)
     },

@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { folderService } from '../../services/folder'
 import { stickerService } from '../../services/sticker'
 import { type Folder, type Sticker } from '../../types'
+import { toast } from '../Feedback/feedback'
 import { downloadBlob, getImageSize, safeFileName } from '../../utils/image'
 import StickerThumb from '../Canvas/StickerThumb'
 import './FolderView.css'
@@ -22,13 +23,9 @@ export default function FolderView() {
 
     const handleDeleteSticker = async (sticker: Sticker, e: React.MouseEvent<HTMLButtonElement>) => {
         e.stopPropagation()
-        const uses = await stickerService.countCanvasUses(sticker.id)
-        const warning = uses > 0
-            ? `"${sticker.name}" is used on ${uses} object/print sheet${uses === 1 ? '' : 's'}. Delete it and remove it from them?`
-            : `Delete "${sticker.name}"?`
-        if (!window.confirm(warning)) return
-        await stickerService.deleteSticker(sticker.id)
+        const restore = await stickerService.deleteStickerUndoable(sticker.id)
         await loadData()
+        toast(`Deleted "${sticker.name}"`, { label: 'Undo', run: async () => { await restore(); await loadData() } })
     }
 
     const loadData = async () => {

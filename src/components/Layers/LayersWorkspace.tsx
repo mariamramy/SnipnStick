@@ -7,6 +7,7 @@ import { getImageSize } from '../../utils/image'
 import { stickerService } from '../../services/sticker'
 import ZoomPan from '../ZoomPan/ZoomPan'
 import StickerPicker from '../Canvas/StickerPicker'
+import ToolIcon from '../StickerEditor/ToolIcon'
 import './Layers.css'
 
 // ── Layers workspace ─────────────────────────────────────────────────────
@@ -177,7 +178,7 @@ export default function LayersWorkspace({ sticker, onChange, onBeforeChange, onE
         <div className="layers-workspace">
             <div className="layers-stage-area" ref={stageRef}>
                 {scale > 0 && (
-                    <ZoomPan width={contentW * scale} height={contentH * scale} scaleRef={zoomRef} onGestureStart={drag.cancel} className="layers-zoom">
+                    <ZoomPan width={contentW * scale} height={contentH * scale} scaleRef={zoomRef} onGestureStart={drag.cancel} doubleTapZoom className="layers-zoom">
                         <div className="layers-stage" style={{ width: contentW * scale, height: contentH * scale }} onPointerDown={() => setSelectedId(null)}>
                             <div className="layers-artboard checker" style={{ left: margin * scale, top: margin * scale, width: art.width * scale, height: art.height * scale }} />
                             {layers.map((l) => {
@@ -210,7 +211,7 @@ export default function LayersWorkspace({ sticker, onChange, onBeforeChange, onE
                         </div>
                     </ZoomPan>
                 )}
-                <p className="layers-hint">Drag layers to move them, the corner dot to resize. Pinch to zoom. The checkered area is the artboard; anything outside it is kept too.</p>
+                <p className="layers-hint">Drag to move, corner dot to resize.</p>
             </div>
 
             <aside className="layers-sidebar">
@@ -237,7 +238,7 @@ export default function LayersWorkspace({ sticker, onChange, onBeforeChange, onE
                                 <span className="layer-name" title={bounds ? `${Math.round(bounds.x2 - bounds.x1)} × ${Math.round(bounds.y2 - bounds.y1)} px` : ''}>{v?.name ?? '...'}</span>
                                 <button className="icon-button" title={l.visible ? 'Hide' : 'Show'}
                                     onClick={(e) => { e.stopPropagation(); onBeforeChange(); update(l.id, { visible: !l.visible }) }}>
-                                    {l.visible ? '👁' : '—'}
+                                    <ToolIcon name={l.visible ? 'eye' : 'eyeOff'} />
                                 </button>
                             </li>
                         )

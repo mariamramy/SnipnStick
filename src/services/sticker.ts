@@ -4,7 +4,7 @@ import { applyCrop, composeCrop, maskToShape } from './crop'
 import { db } from '../db/database'
 import { enhanceImage, isNeutral } from './enhancement'
 import { renderStyledImage } from './dieCutStyling'
-import { getImageSize } from '../utils/image'
+import { canvasToBlob, createCanvas, getImageSize, loadImage } from '../utils/image'
 
 // ── Image pipeline ───────────────────────────────────────────────────────
 // originalPng → bgRemovedPng (AI + brush) → enhancedPng → styledPng
@@ -129,6 +129,22 @@ export const stickerService = {
     async revertEnhancement(sticker: Sticker): Promise<Sticker> {
         return stickerService.saveEnhancement(sticker, { denoiseIntensity: 0, upscaleFactor: 1, sharpness: 0, brightness: 0, contrast: 0, saturation: 0 })
     },
+    // Fast live preview of padding/outline while the sliders move: the same
+    // render on a smaller copy (padding scaled to match), so it keeps up on an iPad.
+    async previewStyle(sticker: Sticker, settings: StyleSettings, maxSide = 900): Promise<Blob> {
+        const source = getStyleSource(sticker)
+        const img = await loadImage(source)
+        const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight))
+        if (scale === 1) return renderStyledImage(source, settings)
+        const [canvas, ctx] = createCanvas(Math.round(img.naturalWidth * scale), Math.round(img.naturalHeight * scale))
+        ctx.imageSmoothingQuality = 'high'
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+        return renderStyledImage(await canvasToBlob(canvas), {
+            ...settings,
+            paddingPx: settings.paddingPx * scale,
+            outlineWidthPx: settings.outlineWidthPx > 0 ? Math.max(1, settings.outlineWidthPx * scale) : 0
+        })
+    },
     async saveStyle(sticker: Sticker, settings: StyleSettings | null): Promise<Sticker> {
         const base: Sticker = { ...sticker, styleSettings: settings ? { ...settings } : null }
         const updated = await rebuildDownstream(base)
@@ -158,6 +174,23 @@ export const stickerService = {
         }
         await db.stickers.add(copy)
         return copy
+    },
+    // Delete, and return a function that puts everything back exactly (for the Undo button).
+    async deleteStickerUndoable(stickerId: string): Promise<() => Promise<void>> {
+        const s = await db.stickers.get(stickerId)
+        const related = [
+            ...(s ? [s] : []),
+            ...(s?.layers ? await db.stickers.where('id').anyOf(s.layers.map((l) => l.stickerId)).toArray() : []),
+            ...(s?.parentId ? [await db.stickers.get(s.parentId)].filter((x): x is Sticker => !!x) : [])
+        ]
+        const objects = await db.objectCanvases.filter((c) => c.placements.some((p) => p.stickerId === stickerId)).toArray()
+        const prints = await db.printCanvases.filter((c) => c.placements.some((p) => p.stickerId === stickerId)).toArray()
+        await stickerService.deleteSticker(stickerId)
+        return async () => {
+            await db.stickers.bulkPut(related)
+            await db.objectCanvases.bulkPut(objects)
+            await db.printCanvases.bulkPut(prints)
+        }
     },
     async deleteSticker(stickerId: string): Promise<void> {
         const s = await db.stickers.get(stickerId)

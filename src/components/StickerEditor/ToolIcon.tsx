@@ -1,7 +1,7 @@
 // Small line icons for the editor toolbar. Inline SVG: no icon library, no
 // network request, and they take the button's text color (currentColor).
 
-export type IconName = 'undo' | 'magic' | 'crop' | 'brush' | 'sparkle' | 'diecut' | 'lasso' | 'rect' | 'square' | 'circle' | 'oval' | 'layers' | 'redo'
+export type IconName = 'undo' | 'magic' | 'crop' | 'brush' | 'sparkle' | 'diecut' | 'lasso' | 'rect' | 'square' | 'circle' | 'oval' | 'layers' | 'redo' | 'eye' | 'eyeOff'
 
 const PATHS: Record<IconName, React.ReactNode> = {
     undo: <><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></>,
@@ -16,6 +16,8 @@ const PATHS: Record<IconName, React.ReactNode> = {
     circle: <circle cx="12" cy="12" r="8" />,
     oval: <ellipse cx="12" cy="12" rx="10" ry="6.5" />,
     redo: <><path d="M15 14l5-5-5-5" /><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5 5.5 5.5 0 0 0 9.5 20H13" /></>,
+    eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>,
+    eyeOff: <><path d="M3 3l18 18" /><path d="M10.6 5.1A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.8 9.8 0 0 0 5.4-1.6" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></>,
     layers: <><path d="m12 3 9 5-9 5-9-5z" /><path d="m3 13 9 5 9-5" /></>
 }
 

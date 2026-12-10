@@ -6,8 +6,13 @@ import './ZoomPan.css'
 // in a box you can zoom into:
 //   - two fingers: pinch to zoom, move to pan
 //   - one finger on empty space (when zoomed in): pan
+//   - double-tap / double-click: zoom in there, double-tap again to fit
+//   - two-finger tap (both fingers down and up quickly, without moving): onTwoFingerTap (undo)
 //   - trackpad pinch / Ctrl + mouse wheel: zoom around the pointer
 //   - the +, −, and Fit buttons
+//
+// The zoomable window can be bigger than the content (areaWidth/areaHeight):
+// then the content sits centered in it, and zooming in uses the whole window.
 //
 // Same drag rule as the rest of the app: the live zoom/pan values live in a ref
 // and go straight onto the element's CSS transform. React state only changes
@@ -29,10 +34,19 @@ interface ZoomPanProps {
     height: number
     scaleRef?: RefObject<number>  // lets the parent read the current zoom (e.g. to convert drag distances)
     onGestureStart?: () => void
+    onTwoFingerTap?: () => void
+    doubleTapZoom?: boolean       // off while painting or cropping, where taps mean something else
+    areaWidth?: number            // size of the zoom window (defaults to the content size)
+    areaHeight?: number
     className?: string
 }
 
-export default function ZoomPan({ children, width, height, scaleRef, onGestureStart, className }: ZoomPanProps) {
+export default function ZoomPan({ children, width, height, scaleRef, onGestureStart, onTwoFingerTap, doubleTapZoom = false, areaWidth, areaHeight, className }: ZoomPanProps) {
+    const aw = Math.max(width, areaWidth ?? width), ah = Math.max(height, areaHeight ?? height)
+    const fitView = (): View => ({ scale: 1, x: (aw - width) / 2, y: (ah - height) / 2 })
+    const lastTap = useRef<{ t: number, x: number, y: number } | null>(null)
+    const tapStart = useRef<{ t: number, x: number, y: number } | null>(null)
+    const twoTap = useRef<{ t: number, moved: boolean } | null>(null)
     const outerRef = useRef<HTMLDivElement>(null)
     const innerRef = useRef<HTMLDivElement>(null)
     const view = useRef<View>({ scale: 1, x: 0, y: 0 })
@@ -40,13 +54,14 @@ export default function ZoomPan({ children, width, height, scaleRef, onGestureSt
     const pinch = useRef<{ dist: number, midX: number, midY: number, start: View } | null>(null)
     const pan = useRef<{ x: number, y: number, start: View, id: number } | null>(null)
     const [label, setLabel] = useState(100)
+    const [atFit, setAtFit] = useState(true)
 
     const clamp = (v: View): View => {
         const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, v.scale))
         // Keep at least half the box covered by content, so it can't be lost off-screen.
         const cw = width * scale, ch = height * scale
-        const minX = Math.min(0, width - cw) - width / 2, maxX = Math.max(0, width - cw) + width / 2
-        const minY = Math.min(0, height - ch) - height / 2, maxY = Math.max(0, height - ch) + height / 2
+        const minX = Math.min(0, aw - cw) - aw / 2, maxX = Math.max(0, aw - cw) + aw / 2
+        const minY = Math.min(0, ah - ch) - ah / 2, maxY = Math.max(0, ah - ch) + ah / 2
         return { scale, x: Math.min(maxX, Math.max(minX, v.x)), y: Math.min(maxY, Math.max(minY, v.y)) }
     }
 
@@ -55,7 +70,11 @@ export default function ZoomPan({ children, width, height, scaleRef, onGestureSt
         if (scaleRef) scaleRef.current = view.current.scale
         const el = innerRef.current
         if (el) el.style.transform = `translate(${view.current.x}px, ${view.current.y}px) scale(${view.current.scale})`
-        if (commit) setLabel(Math.round(view.current.scale * 100))
+        if (commit) {
+            setLabel(Math.round(view.current.scale * 100))
+            const f = fitView()
+            setAtFit(Math.abs(view.current.scale - 1) < 0.01 && Math.abs(view.current.x - f.x) < 1 && Math.abs(view.current.y - f.y) < 1)
+        }
     }
 
     // Zoom so that the point (px, py) inside the box stays under the finger/cursor.
@@ -71,7 +90,9 @@ export default function ZoomPan({ children, width, height, scaleRef, onGestureSt
     }
 
     // Reset when the content size changes (new image, screen rotated).
-    useEffect(() => { apply({ scale: 1, x: 0, y: 0 }, true) }, [width, height]) // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => { apply(fitView(), true) }, [width, height, aw, ah]) // eslint-disable-line react-hooks/exhaustive-deps
+
+    const atFitNow = () => { const f = fitView(); return view.current.scale === 1 && view.current.x === f.x && view.current.y === f.y }
 
     // Ctrl + wheel (and trackpad pinch, which browsers report as Ctrl + wheel).
     // Added by hand because React's wheel listener is passive and can't preventDefault.
@@ -79,7 +100,7 @@ export default function ZoomPan({ children, width, height, scaleRef, onGestureSt
         const el = outerRef.current
         if (!el) return
         const onWheel = (e: WheelEvent) => {
-            if (!e.ctrlKey && view.current.scale === 1) return // let the page scroll normally
+            if (!e.ctrlKey && atFitNow()) return // let the page scroll normally
             e.preventDefault()
             const p = local(e.clientX, e.clientY)
             if (e.ctrlKey) apply(zoomAt(Math.exp(-e.deltaY * 0.01), p.x, p.y), true)
@@ -103,6 +124,7 @@ export default function ZoomPan({ children, width, height, scaleRef, onGestureSt
         if (pointers.current.size === 2) {
             e.stopPropagation()
             onGestureStart?.()
+            twoTap.current = { t: e.timeStamp, moved: false }
             try { outerRef.current?.setPointerCapture(e.pointerId) } catch { /* ignore */ }
             startPinch()
         } else if (pointers.current.size > 2) {
@@ -112,8 +134,9 @@ export default function ZoomPan({ children, width, height, scaleRef, onGestureSt
 
     // Bubble phase: only reached if no child handled the press (empty space).
     const onPointerDown = (e: React.PointerEvent) => {
-        if (pinch.current || view.current.scale === 1) return
         if (e.pointerType === 'mouse' && e.button !== 0) return
+        tapStart.current = { t: e.timeStamp, x: e.clientX, y: e.clientY }
+        if (pinch.current || atFitNow()) return
         pan.current = { x: e.clientX, y: e.clientY, start: { ...view.current }, id: e.pointerId }
         try { outerRef.current?.setPointerCapture(e.pointerId) } catch { /* ignore */ }
     }
@@ -126,6 +149,9 @@ export default function ZoomPan({ children, width, height, scaleRef, onGestureSt
             const dist = Math.hypot(a.x - b.x, a.y - b.y)
             const mid = local((a.x + b.x) / 2, (a.y + b.y) / 2)
             const p = pinch.current
+            if (Math.abs(dist - p.dist) > 12 || Math.hypot(mid.x - p.midX, mid.y - p.midY) > 12) {
+                if (twoTap.current) twoTap.current.moved = true
+            }
             const zoomed = zoomAt(dist / p.dist, p.midX, p.midY, p.start)
             apply({ ...zoomed, x: zoomed.x + (mid.x - p.midX), y: zoomed.y + (mid.y - p.midY) })
         } else if (pan.current && pan.current.id === e.pointerId) {
@@ -140,9 +166,20 @@ export default function ZoomPan({ children, width, height, scaleRef, onGestureSt
         if (wasPinching) {
             e.stopPropagation()
             if (pointers.current.size < 2) {
+                const startView = pinch.current!.start
                 pinch.current = null
-                apply(view.current, true)
+                const t = twoTap.current
+                twoTap.current = null
+                // Quick and still: it was a two-finger tap, not a pinch. Put the view back and undo.
+                if (t && !t.moved && e.timeStamp - t.t < 300 && onTwoFingerTap) {
+                    apply(startView, true)
+                    onTwoFingerTap()
+                } else {
+                    apply(view.current, true)
+                }
             }
+        } else if (doubleTapZoom && tapStart.current && pointers.current.size === 0) {
+            handleTapEnd(e)
         }
         if (pan.current?.id === e.pointerId) {
             pan.current = null
@@ -150,10 +187,31 @@ export default function ZoomPan({ children, width, height, scaleRef, onGestureSt
         }
     }
 
-    const zoomButton = (factor: number) => apply(zoomAt(factor, width / 2, height / 2), true)
+    // Double-tap: zoom 2.5× around the tapped spot; double-tap again goes back to fit.
+    const handleTapEnd = (e: React.PointerEvent) => {
+        const s = tapStart.current
+        tapStart.current = null
+        if (!s || e.timeStamp - s.t > 250 || Math.hypot(e.clientX - s.x, e.clientY - s.y) > 10) { lastTap.current = null; return }
+        const now = e.timeStamp
+        const prev = lastTap.current
+        if (prev && now - prev.t < 320 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 40) {
+            lastTap.current = null
+            pan.current = null
+            if (atFitNow()) {
+                const p = local(e.clientX, e.clientY)
+                apply(zoomAt(2.5, p.x, p.y), true)
+            } else {
+                apply(fitView(), true)
+            }
+        } else {
+            lastTap.current = { t: now, x: e.clientX, y: e.clientY }
+        }
+    }
+
+    const zoomButton = (factor: number) => apply(zoomAt(factor, aw / 2, ah / 2), true)
 
     return (
-        <div className={`zoom-pan ${className ?? ''}`} style={{ width, height }}>
+        <div className={`zoom-pan ${className ?? ''}`} style={{ width: aw, height: ah }}>
             <div
                 ref={outerRef}
                 className="zoom-pan-viewport"
@@ -169,8 +227,9 @@ export default function ZoomPan({ children, width, height, scaleRef, onGestureSt
             </div>
             <div className="zoom-controls" onPointerDown={(e) => e.stopPropagation()}>
                 <button onClick={() => zoomButton(1 / 1.5)} aria-label="Zoom out">−</button>
-                <button className="zoom-label" onClick={() => apply({ scale: 1, x: 0, y: 0 }, true)} title="Fit">{label}%</button>
+                <span className="zoom-label" aria-live="polite">{label}%</span>
                 <button onClick={() => zoomButton(1.5)} aria-label="Zoom in">+</button>
+                {!atFit && <button className="zoom-fit" onClick={() => apply(fitView(), true)}>Fit</button>}
             </div>
         </div>
     )

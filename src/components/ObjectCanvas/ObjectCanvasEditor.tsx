@@ -8,6 +8,7 @@ import { useElementWidth } from '../../hooks/useElementWidth'
 import { usePointerDrag } from '../../hooks/usePointerDrag'
 import StickerPicker from '../Canvas/StickerPicker'
 import ZoomPan from '../ZoomPan/ZoomPan'
+import { toast } from '../Feedback/feedback'
 import '../Canvas/Canvas.css'
 
 // Axis-aligned box around a rotated rectangle, in cm. Used for the overlap warning.
@@ -101,9 +102,10 @@ export default function ObjectCanvasEditor() {
     }
 
     const handleDeleteCanvas = async () => {
-        if (!window.confirm(`Delete "${canvas.name}"? The stickers themselves stay in your library.`)) return
+        const copy = { ...canvas }
         await objectCanvasService.deleteObjectCanvas(canvas.id)
         navigate('/objects')
+        toast(`Deleted "${copy.name}"`, { label: 'Undo', run: async () => { await objectCanvasService.restoreObjectCanvas(copy); navigate(`/objects/${copy.id}`) } })
     }
 
     return (
@@ -116,7 +118,7 @@ export default function ObjectCanvasEditor() {
             <div className="editor-layout">
                 <div className="stage-wrap" ref={stageWrapRef}>
                     {stageWidth > 0 && (
-                        <ZoomPan width={stageWidth} height={stageHeight} scaleRef={zoomRef} onGestureStart={drag.cancel}>
+                        <ZoomPan width={stageWidth} height={stageHeight} scaleRef={zoomRef} onGestureStart={drag.cancel} doubleTapZoom>
                         <div className="stage" style={{ width: stageWidth, height: stageHeight }} onPointerDown={() => setSelectedId(null)}>
                             {photoUrl && <img className="stage-photo" src={photoUrl} alt="" draggable={false} />}
                             {placements.map((p) => {

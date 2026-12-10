@@ -262,3 +262,11 @@ originalPng → bgRemovedPng (AI + brush) → enhancedPng → styledPng
 - The layered sticker's pipeline starts from the composite: layers → composite → enhance → die-cut. Padding can go on one layer, on a merged group, or around everything.
 - Saving a layer flags its parent `layersDirty`; the parent recomposes when it opens.
 - Merge = draw the chosen layers into one image, make it a new layer. Deleted/merged layer stickers stay until the editor reopens (`cleanupOrphans`), so Undo can bring them back.
+
+## Smoothness rules
+- Pixel loops (die-cut, enhance) run in a Web Worker (`workers/pixelWorker.ts`). Only plain data crosses over; decoding/encoding images stays on the main thread. If workers fail, the same pure function runs on the main thread.
+- Die-cut uses a SIGNED distance field (negative inside the sticker). An unsigned one has a crease at the edge; smoothing it made small paddings blurry.
+- No browser pop-ups: `toast()` (with Undo) and `confirmAction()` from `components/Feedback/feedback.ts`. Prefer "do it, offer Undo" over "ask first".
+- The sticker editor is exactly one screen tall; the work area takes whatever space is left, and the zoom window fills it.
+- Brush: while open, the canvas is the truth; Done saves once. Pencil pressure scales the radius; once a Pencil is used, fingers don't paint (palm rejection). Two-finger tap = undo.
+- Backups: one JSON file, images as base64, built from Blob parts so big libraries don't need one giant string.

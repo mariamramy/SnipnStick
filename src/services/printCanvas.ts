@@ -28,6 +28,9 @@ export const printCanvasService = {
     async savePlacements(id: string, placements: PrintPlacement[]): Promise<void> {
         await db.printCanvases.update(id, { placements, updatedAt: Date.now() })
     },
+    async restorePrintCanvas(c: PrintCanvas): Promise<void> {
+        await db.printCanvases.put(c)
+    },
     async deletePrintCanvas(id: string): Promise<void> {
         await db.printCanvases.delete(id)
     },

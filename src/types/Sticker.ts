@@ -5,7 +5,6 @@ export interface StyleSettings {
     paddingColor: string;
     outlineColor: string;
     outlineWidthPx: number;
-    cornerStyle: "sharp" | "round";
 }
 
 export interface EnhancementSettings{
