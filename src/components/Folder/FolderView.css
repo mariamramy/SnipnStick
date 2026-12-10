@@ -37,10 +37,10 @@
     position: relative;
 }
 
+.sticker-save-button,
 .sticker-delete-button {
     position: absolute;
     top: 10px;
-    right: 10px;
     width: 34px;
     height: 34px;
     border-radius: 50%;
@@ -52,10 +52,19 @@
     border: 1px solid var(--border);
     opacity: 0;
     transition: opacity 0.2s ease, transform 0.2s ease;
-    font-size: 18px;
+    font-size: 16px;
     line-height: 1;
 }
 
+.sticker-save-button {
+    right: 48px;
+}
+
+.sticker-delete-button {
+    right: 10px;
+}
+
+.sticker:hover .sticker-save-button,
 .sticker:hover .sticker-delete-button {
     opacity: 1;
     transform: translateY(-1px);
@@ -75,4 +84,23 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+.folder-view-header {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+
+.folder-view-header h1 { margin: 0 auto 0 0; }
+
+.folder-empty { margin-top: 24px; color: var(--text); }
+
+.sticker-save-button,
+.sticker-delete-button { min-width: 0; padding: 0; box-shadow: none; }
+
+/* No hover on iPad: keep the save/delete buttons visible. */
+@media (hover: none) {
+    .sticker-save-button,
+    .sticker-delete-button { opacity: 1; }
 }

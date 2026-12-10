@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#aa3bff"/>
+  <g transform="translate(256 262) rotate(-8)">
+    <!-- die-cut sticker: white padding ring around a star, with a black cut line -->
+    <path d="M0,-168 L49,-67 L160,-52 L79,26 L99,136 L0,84 L-99,136 L-79,26 L-160,-52 L-49,-67 Z"
+          fill="#ffffff" stroke="#ffffff" stroke-width="64" stroke-linejoin="round"/>
+    <path d="M0,-168 L49,-67 L160,-52 L79,26 L99,136 L0,84 L-99,136 L-79,26 L-160,-52 L-49,-67 Z"
+          fill="none" stroke="#1b1028" stroke-width="6" stroke-dasharray="14 10" stroke-linejoin="round"
+          transform="scale(1.1)"/>
+    <path d="M0,-168 L49,-67 L160,-52 L79,26 L99,136 L0,84 L-99,136 L-79,26 L-160,-52 L-49,-67 Z"
+          fill="#ffc83d" stroke="#ffc83d" stroke-width="10" stroke-linejoin="round"/>
+  </g>
+</svg>

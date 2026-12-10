@@ -1,0 +1,245 @@
+/* Shared styles for the object canvas and print sheet screens. */
+
+.page {
+    padding: 24px;
+    max-width: 1200px;
+    margin: 0 auto;
+}
+
+.page h1 {
+    font-size: 26px;
+    margin-bottom: 4px;
+}
+
+.muted { color: var(--text); }
+.small { font-size: 13px; }
+.warn { color: #c2410c; }
+.error { color: #dc2626; }
+
+.card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 16px;
+    margin-top: 20px;
+}
+
+.canvas-card {
+    background: var(--surface);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 12px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.canvas-card img {
+    width: 100%;
+    height: 140px;
+    object-fit: cover;
+    border-radius: 8px;
+    background: #eee;
+}
+
+.canvas-card .sheet-thumb {
+    height: 140px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #eee;
+    border-radius: 8px;
+}
+
+.canvas-card .sheet-thumb div {
+    background: #fff;
+    box-shadow: var(--shadow);
+}
+
+.canvas-card-title {
+    font-weight: 600;
+    color: var(--text-h);
+}
+
+.form-panel {
+    background: var(--surface);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 16px;
+    margin-top: 16px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: flex-end;
+}
+
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 13px;
+    color: var(--text);
+}
+
+input[type="text"],
+input[type="number"],
+input[type="search"],
+select {
+    font: inherit;
+    font-size: 16px; /* 16px stops iPad Safari from zooming into the field */
+    height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--text-h);
+    min-width: 0;
+}
+
+input[type="number"] { width: 100px; }
+
+/* ── Editor layout: stage on the left, panel on the right (stacks on narrow screens) ── */
+
+.editor-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 20px;
+    padding: 16px 24px 24px;
+    align-items: start;
+}
+
+@media (max-width: 900px) {
+    .editor-layout { grid-template-columns: 1fr; }
+}
+
+.editor-header {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 16px 24px 0;
+}
+
+.editor-header h2 { margin-right: auto; }
+
+.side-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.panel-section {
+    background: var(--surface);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.panel-section h3 { font-size: 15px; }
+
+.row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.row button, .panel-section button { min-width: 0; height: 40px; padding: 0 14px; }
+
+.stage-wrap {
+    width: 100%;
+    overflow: hidden;
+}
+
+.stage {
+    position: relative;
+    touch-action: none; /* we handle touch drags ourselves; stop the page from scrolling under a finger */
+    user-select: none;
+    -webkit-user-select: none;
+    box-shadow: var(--shadow);
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+.stage-photo {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+.placed {
+    position: absolute;
+    cursor: grab;
+    touch-action: none;
+}
+
+.placed img {
+    width: 100%;
+    height: 100%;
+    display: block;
+    pointer-events: none;
+}
+
+.placed.selected { outline: 2px dashed var(--accent); outline-offset: 2px; }
+.placed.overlap { box-shadow: 0 0 0 2px rgba(234, 88, 12, 0.8); }
+.placed.problem { box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.9); }
+
+.dpi-dot {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    border: 1px solid #fff;
+}
+.dpi-good { background: #16a34a; }
+.dpi-ok { background: #eab308; }
+.dpi-low { background: #dc2626; }
+
+.margin-guide {
+    position: absolute;
+    border: 1px dashed rgba(0, 0, 0, 0.25);
+    pointer-events: none;
+}
+
+/* ── Sticker picker ── */
+
+.sticker-picker { display: flex; flex-direction: column; gap: 8px; }
+.sticker-picker-controls { display: flex; gap: 8px; }
+.sticker-picker-controls > * { flex: 1; }
+
+.sticker-picker-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+    max-height: 260px;
+    overflow-y: auto;
+}
+
+.sticker-picker-item {
+    min-width: 0 !important;
+    height: 64px !important;
+    padding: 4px !important;
+    border-radius: 10px !important;
+    box-shadow: none !important;
+}
+
+.sticker-picker-item img { width: 100%; height: 100%; object-fit: contain; }
+.sticker-picker-item.selected { border: 2px solid var(--accent); }
+
+.checker {
+    background-color: #fff;
+    background-image:
+        linear-gradient(45deg, #e9e9ee 25%, transparent 25%),
+        linear-gradient(-45deg, #e9e9ee 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #e9e9ee 75%),
+        linear-gradient(-45deg, transparent 75%, #e9e9ee 75%);
+    background-size: 20px 20px;
+    background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}

@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid'
 import { type Folder } from '../types'
 import { db } from '../db/database'
+import { stickerService } from './sticker'
 
 // Services — this is where the actual logic lives. "Create a new folder" 
 // — generate a UUID, build the object, save it to the database. "Delete a sticker" 
@@ -21,7 +22,8 @@ export const folderService = {
         }
     },
     async getAllFolders(): Promise<Folder[]> {
-        return await db.folders.toArray()
+        // Sorted by the user's chosen order, so reordering sticks after a reload.
+        return await db.folders.orderBy('order').toArray()
     },
     async getFolderById(id: string): Promise<Folder | undefined> {
         return await db.folders.get(id)
@@ -30,7 +32,8 @@ export const folderService = {
         const folder: Folder = {
             id: uuidv4(),
             name,
-            order: (await db.folders.count()) + 1, // count returns the number of folders in the database, and we add 1 to it to get the order of the new folder
+            // One past the current highest order. (count() + 1 can collide with an existing folder after deletes.)
+            order: ((await db.folders.orderBy('order').last())?.order ?? 0) + 1,
             createdAt: Date.now()
         }
         await db.folders.add(folder)
@@ -39,8 +42,9 @@ export const folderService = {
     async deleteFolder(id: string): Promise<void> {
         if (id === DEFAULT_FOLDER_ID) throw new Error("Cannot delete the default folder")
         await db.folders.delete(id)
-        // Also delete all stickers in this folder
-        await db.stickers.where('folderId').equals(id).delete()
+        // Also delete all stickers in this folder (through the sticker service, so they leave any canvas too)
+        const stickers = await db.stickers.where('folderId').equals(id).toArray()
+        for (const s of stickers) await stickerService.deleteSticker(s.id)
         // where('folderId') — look at the folderId index
         // .equals(id) — find all records where it matches
     },
@@ -57,6 +61,16 @@ export const folderService = {
         // update(id, changes) — targets a single record by its primary key. Fast and direct.
         // where().equals().modify() — targets multiple records by any indexed field.
         await db.folders.update(id, { name: newName })
+    },
+    // Swap a folder with its neighbor. direction: -1 = earlier, 1 = later.
+    async moveFolder(id: string, direction: -1 | 1): Promise<void> {
+        const folders = await folderService.getAllFolders()
+        const index = folders.findIndex((f) => f.id === id)
+        const target = index + direction
+        if (index < 0 || target < 0 || target >= folders.length) return
+        const reordered = [...folders]
+        ;[reordered[index], reordered[target]] = [reordered[target], reordered[index]]
+        await folderService.reorderFolders(reordered)
     },
     async reorderFolders(folders: Folder[]): Promise<void> {
         // create a Promise for each folder update, collect them all into an array, then wait for all of them to finish.

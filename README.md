@@ -27,8 +27,29 @@ The app is designed to be simple, visual, and local-first: your data is stored i
   - Choose padding color, outline color, and outline width.
   - The styling engine is built to create a more polished die-cut look rather than a simple rectangular border.
 
+- Enhancement
+  - Denoise, 2x/4x upscale, sharpness, brightness, contrast and saturation, with live preview.
+  - Filters change color only, never transparency, so sticker edges don't get halos.
+  - "Undo enhancement" goes back to the plain cut-out in one tap.
+
 - Undo support
   - Revert recent sticker edits using the undo action.
+
+- Objects (real-size preview)
+  - Upload a photo of a real object (laptop lid, bottle) and enter its real width.
+  - Drag stickers onto it at their real size in cm, resize, rotate, change stacking order.
+  - Overlapping stickers get an orange outline.
+
+- Print sheets
+  - A4, Letter, A5, A3 or a custom size, with DPI, margin and spacing.
+  - Add stickers from the library (width + number of copies) or bring over everything placed on an object at the same real size.
+  - Drag to place by hand, or "Auto arrange" to pack them (tries each sticker turned 0° and 90°).
+  - Coverage %, a print-sharpness dot per sticker, and warnings for stickers that don't fit.
+  - Export a PNG, a PDF with corner crop marks, or an SVG cut path for Cricut/Silhouette.
+
+- Works on iPad
+  - Touch, finger and Apple Pencil for the brush and for dragging.
+  - Installable from Safari ("Add to Home Screen") and works offline once loaded.
 
 - Local persistence
   - Sticker and folder data are stored in IndexedDB, so your workspace stays available in the same browser.
@@ -42,12 +63,14 @@ The app is designed to be simple, visual, and local-first: your data is stored i
 
 ### Installation
 
-From the project root, run:
+From the `code` folder, run:
 
 ```bash
 cd snipnstick
 npm install
 ```
+
+All dependencies are in `snipnstick/package.json`. (The `code/package.json` one level up is an older leftover and is not needed.)
 
 ### Development mode
 
@@ -79,6 +102,22 @@ npm run preview
 npm run lint
 ```
 
+## Putting it on an iPad
+
+SnipNStick is a web app, so it installs on an iPad as a home-screen app (a PWA) with no Mac, no Xcode and no App Store.
+
+1. Build it: `npm run build` (output goes to `dist/`).
+2. Put `dist/` on any HTTPS host. `firebase.json` is set up for Firebase Hosting:
+   `firebase login`, then `firebase deploy --only hosting --project <your-project-id>`.
+   (`public/_redirects` also makes it work on Netlify or Cloudflare Pages.)
+3. On the iPad, open the site in Safari, tap Share, then "Add to Home Screen".
+4. Open it once while online, and run background removal once, so the app and the AI model get cached for offline use.
+
+Things to know:
+- Stickers are stored on the device that made them. The home-screen app has its own storage, separate from Safari tabs and from your laptop.
+- Background removal downloads its AI model (tens of MB) from IMG.LY's CDN the first time.
+- Very large print sheets are exported at a lower DPI on iPad, because Safari can't draw images above about 16 million pixels. The app tells you when this happens.
+
 ## Technologies used
 
 - React 19 for the UI
@@ -87,6 +126,9 @@ npm run lint
 - React Router for page navigation between home, folder, and editor views
 - Dexie for IndexedDB storage
 - UUID for generating unique IDs
+- @imgly/background-removal for in-browser AI background removal
+- jsPDF for PDF export (loaded only when you export)
+- A hand-written service worker (`pwa/sw.js`, filled in by a small plugin in `vite.config.ts`) for offline use
 - ESLint and TypeScript tooling for code quality
 
 ## Project structure
@@ -94,10 +136,13 @@ npm run lint
 ```text
 src/
   components/      UI pages and reusable interface components
-  services/        Folder, sticker, and styling logic
+  services/        All logic: folders, stickers, styling, enhancement,
+                   object canvases, print sheets, packing, cut paths, export
+  hooks/           Small React hooks (object URLs, drag, element width)
   db/              IndexedDB database setup
   types/           Shared TypeScript types
-  utils/           Utility helpers
+  utils/           Browser helpers (loading images, downloads)
+pwa/sw.js          Service worker template (offline support)
 ```
 
 ## Notes

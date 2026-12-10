@@ -79,3 +79,21 @@ button:disabled {
 input[type="range"] {
   width: 100%;
 }
+
+button { font-weight: 600; }
+
+/* Touch screens (iPad) have no hover, so buttons that only appear on hover
+   must always be visible there. */
+@media (hover: none) {
+  button:hover { transform: none; }
+}
+
+@media (prefers-color-scheme: dark) {
+  button { background: var(--surface); }
+  button:hover { background: #24202e; }
+}
+
+/* iPad home-screen app: respect the notch / rounded corners and stop
+   double-tap zoom from fighting with taps on buttons. */
+html { -webkit-text-size-adjust: 100%; }
+button, a, input, select { touch-action: manipulation; }

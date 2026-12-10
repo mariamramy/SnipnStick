@@ -191,3 +191,57 @@ navigate(`/folder/${folder.id}`)
 - To display a Blob as an `<img>` src, convert it: `URL.createObjectURL(blob)`
 - This creates a temporary in-memory URL like `blob:https://domain.com/...`
 - Works in development and production
+
+---
+
+## Image pipeline rules
+```
+originalPng → bgRemovedPng (AI + brush) → enhancedPng → styledPng
+```
+- Every stage is stored. Each stage is rebuilt **from the stage before it**, never from its own last output. That's what makes editing non-destructive.
+- Changing an early stage re-runs the later ones (`rebuildDownstream` in `services/sticker.ts`).
+- The brush edits the **cut-out** (`bgRemovedPng`), never the styled image. Editing the styled image would bake the padding into the cut-out, and its size would no longer match the original, which breaks Restore.
+- Lists, canvases and exports show `getFinalImage()`: styled ?? enhanced ?? bgRemoved ?? original.
+
+## Enhancement rules
+- Fixed order: denoise → upscale → sharpen → brightness/contrast/saturation.
+- Filters change RGB only. Alpha is copied through untouched.
+- When averaging neighbor pixels, weight them by alpha. Transparent pixels often store black, and averaging them in gives dark halos around edges.
+- Upscaling is canvas resampling in 2x steps, not AI. An AI upscaler needs TensorFlow.js plus a big model download and runs out of memory on iPad.
+
+## Canvas (object + print) rules
+- Store positions and sizes in **cm**, not pixels. Pixels depend on the screen or the export DPI; cm don't.
+- Store only **width**. Height = width ÷ aspect ratio, always derived.
+- Aspect ratio comes from the actual image (`useStickerImages` loads it), so it can't go stale.
+- `pxPerCm` (screen) = stage width ÷ real width. `pxPerCm` (export) = DPI ÷ 2.54.
+- Placements are embedded arrays inside their canvas record (no separate table): they are never queried on their own.
+- New tables = new Dexie version. Never edit a version that has shipped (`version(2)` in `db/database.ts`).
+
+## Drag rule (pointer events)
+- Pointer events cover mouse, finger and Apple Pencil with one set of handlers. Mouse events don't fire reliably for touch.
+- While moving: write the offset straight to the element's CSS `translate` (via a ref). No React state, no re-render per move.
+- On release: commit to state once, save to IndexedDB once.
+- `touch-action: none` on the stage/canvas, or the iPad scrolls the page instead of dragging.
+
+## Auto-pack (MaxRects)
+- Keep a list of free rectangles (start: the whole sheet).
+- For each sticker, biggest first: try every free rectangle in both orientations, pick the snuggest fit (smallest leftover on the short side).
+- Cut the used rectangle out of every free rectangle it overlaps; drop free rectangles fully inside another.
+- Spacing trick: pack (size + spacing) on a (sheet + spacing) area, and every gap comes out exact.
+
+## Cut paths (SVG)
+- Threshold the sticker's alpha into a 0/1 mask.
+- Moore-neighbor tracing walks clockwise around the outside border of each piece. Outer border only, so no holes get cut.
+- Ramer-Douglas-Peucker simplification drops points that sit almost on a straight line.
+- Rotation 90° clockwise maps a point (x, y) to (h − y, x).
+
+## Object URLs
+- `URL.createObjectURL` in render leaks memory: a new URL each render, never freed.
+- `useObjectUrl(blob)` makes one per Blob and revokes it in the effect cleanup.
+
+## Installable app (PWA)
+- `manifest.webmanifest` + `apple-touch-icon` = "Add to Home Screen" gives a full-screen app with an icon.
+- The service worker (`pwa/sw.js`) caches the app files so it opens offline. It never touches IndexedDB.
+- Hosts often send `Vary: Origin`; match the cache with `ignoreVary: true` or offline loads fail.
+- iPad Safari can't draw a canvas above about 16.7 million pixels. Every big canvas is capped (`MAX_CANVAS_PIXELS`).
+- `navigator.storage.persist()` asks the browser not to clear IndexedDB when space runs low.

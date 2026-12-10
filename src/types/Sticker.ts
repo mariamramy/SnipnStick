@@ -9,8 +9,8 @@ export interface StyleSettings {
 }
 
 export interface EnhancementSettings{
-  denoiseIntesnity: number; //0-100
-  upscaleIntensity: 1|2|4; //0-100
+  denoiseIntensity: number; // 0-100
+  upscaleFactor: 1 | 2 | 4;
   
   sharpness: number          // 0-100
   brightness: number         // -100 to 100

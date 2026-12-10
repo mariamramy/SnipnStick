@@ -50,7 +50,7 @@
     position: absolute;
 }
 
-#to hover 
+/* hover: fan the thumbnails out */
 .folder-card-wrapper:hover .folder-sticker-thumbnail:nth-child(1) {
     transform: translateY(-20px) rotate(-15deg);
 }
@@ -65,4 +65,46 @@
 
 .folder-sticker-thumbnail {
     transition: transform 0.3s ease;
+}
+.folder-actions {
+    display: flex;
+    gap: 4px;
+    margin-top: 6px;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+}
+
+.folder-card-wrapper:hover .folder-actions,
+.folder-card-wrapper:focus-within .folder-actions { opacity: 1; }
+
+@media (hover: none) {
+    .folder-actions { opacity: 1; }
+}
+
+.folder-actions button,
+.folder-rename button,
+.folder-delete-confirm button {
+    min-width: 0;
+    height: 32px;
+    padding: 0 10px;
+    font-size: 13px;
+    box-shadow: none;
+}
+
+.folder-rename { display: flex; gap: 4px; }
+.folder-rename input { width: 110px; height: 32px; font-size: 16px; }
+
+.folder-delete-confirm {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 6px;
+    font-size: 12px;
+    text-align: center;
+}
+
+.folder-delete-confirm .danger { color: #dc2626; }
+
+@media (prefers-color-scheme: dark) {
+    .folder-visual, .folder-visual::before { background: #262433; }
 }
