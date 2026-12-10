@@ -22,3 +22,25 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+Thumbs.db
+desktop.ini
+
+# Firebase (deploy cache and debug logs; firebase.json and .firebaserc DO get committed)
+.firebase/
+firebase-debug.log*
+firebase-debug.*.log*
+ui-debug.log*
+
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+
+# Build and tool caches
+*.tsbuildinfo
+coverage/
+.eslintcache
+.vite/
+
+# Claude Code's personal settings
+.claude/settings.local.json
