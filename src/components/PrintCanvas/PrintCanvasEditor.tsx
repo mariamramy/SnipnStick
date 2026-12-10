@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { type ObjectCanvas, type PrintCanvas, type PrintPlacement, type Sticker } from '../../types'
 import { autoPack, effectiveDpi, footprintCm, placementHeightCm, printCanvasService } from '../../services/printCanvas'
@@ -10,6 +10,7 @@ import { useElementWidth } from '../../hooks/useElementWidth'
 import { usePointerDrag } from '../../hooks/usePointerDrag'
 import { downloadBlob, safeFileName } from '../../utils/image'
 import StickerPicker from '../Canvas/StickerPicker'
+import ZoomPan from '../ZoomPan/ZoomPan'
 import '../Canvas/Canvas.css'
 
 function dpiClass(dpi: number): string {
@@ -85,7 +86,8 @@ export default function PrintCanvasEditor() {
     const updatePlacement = (id: string, patch: Partial<PrintPlacement>) =>
         commit(placements.map((p) => (p.id === id ? { ...p, ...patch } : p)))
 
-    const drag = usePointerDrag(pxPerCm, (id, xCm, yCm) => updatePlacement(id, { xCm, yCm }), setSelectedId)
+    const zoomRef = useRef(1) // current pinch-zoom level, read during drags
+    const drag = usePointerDrag(pxPerCm, (id, xCm, yCm) => updatePlacement(id, { xCm, yCm }), setSelectedId, () => zoomRef.current)
 
     if (sheet === undefined) return <p className="page">Loading...</p>
     if (sheet === null) return <p className="page">Sheet not found.</p>
@@ -207,6 +209,7 @@ export default function PrintCanvasEditor() {
             <div className="editor-layout">
                 <div className="stage-wrap" ref={stageWrapRef}>
                     {stageWidth > 0 && (
+                        <ZoomPan width={stageWidth} height={stageWidth / sheetAspect} scaleRef={zoomRef} onGestureStart={drag.cancel}>
                         <div className="stage" style={{ width: stageWidth, height: stageWidth / sheetAspect, background: '#fff' }} onPointerDown={() => setSelectedId(null)}>
                             <div className="margin-guide" style={{ left: marginCm * pxPerCm, top: marginCm * pxPerCm, width: printableW * pxPerCm, height: printableH * pxPerCm }} />
                             {placements.map((p) => {
@@ -242,6 +245,7 @@ export default function PrintCanvasEditor() {
                                 )
                             })}
                         </div>
+                        </ZoomPan>
                     )}
                     <p className="muted small" style={{ marginTop: 8 }}>
                         Dots show print sharpness: green 200+ dpi, yellow 100–200, red under 100. Red outline: outside the margin, overlapping, or didn't fit.

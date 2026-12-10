@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { type ObjectCanvas, type ObjectPlacement, type Sticker } from '../../types'
 import { objectCanvasService, objectRealHeightCm } from '../../services/objectCanvas'
@@ -7,6 +7,7 @@ import { useObjectUrl } from '../../hooks/useObjectUrl'
 import { useElementWidth } from '../../hooks/useElementWidth'
 import { usePointerDrag } from '../../hooks/usePointerDrag'
 import StickerPicker from '../Canvas/StickerPicker'
+import ZoomPan from '../ZoomPan/ZoomPan'
 import '../Canvas/Canvas.css'
 
 // Axis-aligned box around a rotated rectangle, in cm. Used for the overlap warning.
@@ -51,7 +52,8 @@ export default function ObjectCanvasEditor() {
     const updatePlacement = (id: string, patch: Partial<ObjectPlacement>) =>
         commit(placements.map((p) => (p.id === id ? { ...p, ...patch } : p)))
 
-    const drag = usePointerDrag(pxPerCm, (id, xCm, yCm) => updatePlacement(id, { xCm, yCm }), setSelectedId)
+    const zoomRef = useRef(1) // current pinch-zoom level, read during drags
+    const drag = usePointerDrag(pxPerCm, (id, xCm, yCm) => updatePlacement(id, { xCm, yCm }), setSelectedId, () => zoomRef.current)
 
     const overlapping = useMemo(() => {
         const ids = new Set<string>()
@@ -114,6 +116,7 @@ export default function ObjectCanvasEditor() {
             <div className="editor-layout">
                 <div className="stage-wrap" ref={stageWrapRef}>
                     {stageWidth > 0 && (
+                        <ZoomPan width={stageWidth} height={stageHeight} scaleRef={zoomRef} onGestureStart={drag.cancel}>
                         <div className="stage" style={{ width: stageWidth, height: stageHeight }} onPointerDown={() => setSelectedId(null)}>
                             {photoUrl && <img className="stage-photo" src={photoUrl} alt="" draggable={false} />}
                             {placements.map((p) => {
@@ -141,6 +144,7 @@ export default function ObjectCanvasEditor() {
                                 )
                             })}
                         </div>
+                        </ZoomPan>
                     )}
                     {overlapping.size > 0 && <p className="warn small" style={{ marginTop: 8 }}>Some stickers overlap (orange outline).</p>}
                 </div>

@@ -2,6 +2,7 @@
     display: flex;
     flex-direction: column;
     min-height: calc(100vh - 60px);
+    min-height: calc(100dvh - 60px);
     background: var(--bg);
 }
 
@@ -12,7 +13,7 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 12px 16px;
-    padding: 16px 24px;
+    padding: 14px 24px;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
 }
@@ -30,21 +31,40 @@
 
 .delete-button { color: #dc2626; }
 
+/* ── Work area ── */
+
 .sticker-editor-canvas {
     flex: 1;
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 24px;
+    padding: 16px;
+    min-height: 0;
+}
+
+.editor-zoom .zoom-pan-viewport {
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+}
+
+.editor-image-box { position: relative; }
+
+.editor-image-box img,
+.editor-image-box canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none; /* no "Save image" pop-up on long press */
 }
 
 .sticker-editor-canvas-surface {
-    cursor: crosshair;
-    max-width: 100%;
-    max-height: 62vh;
-    touch-action: none; /* the brush gets the finger, not page scrolling or zoom */
-    border-radius: var(--radius);
-    box-shadow: var(--shadow);
+    cursor: none; /* the brush circle is the cursor */
+    touch-action: none;
+}
+
+.checker {
     background-color: #fff;
     background-image:
         linear-gradient(45deg, #e9e9ee 25%, transparent 25%),
@@ -55,37 +75,54 @@
     background-position: 0 0, 0 10px, 10px -10px, -10px 0;
 }
 
-.sticker-editor-canvas img {
-    max-height: 62vh;
-    max-width: 100%;
-    object-fit: contain;
-    border-radius: var(--radius);
-    box-shadow: var(--shadow);
-    background-color: #fff;
-    background-image:
-        linear-gradient(45deg, #e9e9ee 25%, transparent 25%),
-        linear-gradient(-45deg, #e9e9ee 25%, transparent 25%),
-        linear-gradient(45deg, transparent 75%, #e9e9ee 75%),
-        linear-gradient(-45deg, transparent 75%, #e9e9ee 75%);
-    background-size: 20px 20px;
-    background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+/* Brush circle: size = brush size, fill/border strength = opacity (set inline). */
+.brush-cursor {
+    position: absolute;
+    left: 0;
+    top: 0;
+    border-radius: 50%;
+    border-style: solid;
+    pointer-events: none;
+    opacity: 0;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.8), inset 0 0 0 1px rgba(255, 255, 255, 0.5);
+    transition: opacity 0.12s ease, width 0.08s ease, height 0.08s ease;
 }
+
+.brush-cursor.erase { border-style: dashed; }
+
+/* ── Toolbar ── */
 
 .sticker-editor-toolbar {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    padding: 16px 24px;
-    padding-bottom: max(16px, env(safe-area-inset-bottom));
+    gap: 10px;
+    padding: 12px 16px;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
     background: var(--surface);
     border-top: 1px solid var(--border);
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
 }
+
+.tool-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 4px 4px 12px;
+    border-bottom: 1px solid var(--border);
+}
+
+.tool-hint { font-size: 13px; color: var(--text); }
+
+.tool-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.tool-actions button { min-width: 0; height: 40px; }
 
 .toolbar-row {
     display: flex;
-    align-items: center;
+    align-items: flex-end;
     flex-wrap: wrap;
-    gap: 12px;
+    gap: 16px;
 }
 
 .toolbar-row label {
@@ -95,6 +132,7 @@
     font-size: 12px;
     color: var(--text);
     min-width: 180px;
+    flex: 1;
 }
 
 .toolbar-row .style-control { min-width: 140px; }
@@ -108,13 +146,83 @@
     background: var(--surface);
 }
 
-.toolbar-row button { min-width: 0; }
+.segmented { display: flex; gap: 6px; }
+.segmented button { min-width: 72px; height: 38px; box-shadow: none; }
+.segmented button.active { background: var(--accent-bg); border-color: var(--accent-border); color: var(--accent); }
+
+/* Crop shape picker */
+.shape-picker { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.shape-option {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-width: 84px !important;
+    height: 64px !important;
+    border-radius: 14px !important;
+    box-shadow: none !important;
+    font-size: 12px;
+}
+
+.shape-option.active { background: var(--accent-bg); border-color: var(--accent-border); color: var(--accent); }
+
+/* Bottom dock: icon + label, like a tool palette */
+.tool-dock {
+    display: flex;
+    justify-content: center;
+    gap: 4px;
+    overflow-x: auto;
+}
+
+.dock-button {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-width: 76px !important;
+    height: 60px !important;
+    padding: 0 8px !important;
+    border: none !important;
+    border-radius: 14px !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    font-size: 12px;
+    color: var(--text-h);
+}
+
+.dock-button:hover:not(:disabled) { background: var(--accent-bg) !important; }
+.dock-button.active { background: var(--accent-bg) !important; color: var(--accent); }
+
+.dock-done {
+    position: absolute;
+    top: 8px;
+    right: 18px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+}
 
 .sticker-editor-status { font-size: 14px; color: var(--accent); }
 .sticker-editor-error { font-size: 14px; color: #dc2626; }
 
-.toolbar-toggle-button { opacity: 0.6; }
-.toolbar-toggle-button.active { opacity: 1; border-color: var(--accent-border); color: var(--accent); }
-
 button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
 button.primary:hover { background: var(--accent); filter: brightness(1.08); }
+
+.layer-badge {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--accent-bg);
+    color: var(--accent);
+}
+
+.sticker-editor-canvas > .layers-workspace { align-self: stretch; }
+
+.tool-actions .icon-text { display: inline-flex; align-items: center; gap: 6px; }
+.tool-actions .icon-text svg { width: 18px; height: 18px; }

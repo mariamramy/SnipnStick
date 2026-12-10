@@ -18,6 +18,34 @@ export interface EnhancementSettings{
   saturation: number         // -100 to 100
 }
 
+// Crop rectangle in ORIGINAL photo pixels, plus the shape kept inside it.
+// Path points are fractions (0..1) of the rectangle.
+export interface CropShape {
+    kind: 'rect' | 'ellipse' | 'path'
+    points?: [number, number][]
+}
+
+export interface CropRegion {
+    x: number
+    y: number
+    w: number
+    h: number
+    shape: CropShape
+}
+
+// One layer inside a layered sticker. The layer's image is a separate (hidden)
+// Sticker record, so every editing tool works on a layer exactly as on a sticker.
+// Positions are in artboard pixels; height is derived from the layer image's aspect ratio.
+export interface LayerPlacement {
+    id: string
+    stickerId: string     // the hidden child sticker holding this layer's image
+    x: number             // top-left of the (unrotated) layer
+    y: number
+    width: number
+    rotation: number      // degrees, around the layer's center
+    visible: boolean
+}
+
 export interface Sticker {
     id: string;
     name: string;
@@ -40,5 +68,11 @@ export interface Sticker {
 
     // Settings for each layer
     styleSettings: StyleSettings | null;
+    crop?: CropRegion | null;
+    // Layers (all optional: plain stickers don't have them)
+    parentId?: string | null;          // set on a layer's hidden sticker: the sticker it belongs to
+    layers?: LayerPlacement[];         // set on a layered sticker, bottom layer first
+    artboard?: { width: number, height: number }
+    layersDirty?: boolean;             // a layer changed since the composite was last rebuilt      // optional: stickers saved before cropping existed don't have it
     enhancementSettings: EnhancementSettings | null;
 }

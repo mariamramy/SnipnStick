@@ -7,6 +7,9 @@ import { useRef } from 'react'
 //
 // Pointer events cover mouse, touch and Apple Pencil with one set of handlers.
 // setPointerCapture keeps the drag going even if the finger slides off the item.
+//
+// getZoom: the stage may be zoomed in (ZoomPan). A finger moving 100 screen px
+// at 2× zoom moves the sticker only 50 px of stage, so distances are divided by it.
 
 interface DragState {
     id: string
@@ -18,7 +21,12 @@ interface DragState {
     moved: boolean
 }
 
-export function usePointerDrag(pxPerCm: number, onCommit: (id: string, xCm: number, yCm: number) => void, onSelect: (id: string) => void) {
+export function usePointerDrag(
+    pxPerCm: number,
+    onCommit: (id: string, xCm: number, yCm: number) => void,
+    onSelect: (id: string) => void,
+    getZoom: () => number = () => 1
+) {
     const drag = useRef<DragState | null>(null)
 
     const onPointerDown = (e: React.PointerEvent<HTMLElement>, id: string, xCm: number, yCm: number) => {
@@ -33,7 +41,8 @@ export function usePointerDrag(pxPerCm: number, onCommit: (id: string, xCm: numb
     const onPointerMove = (e: React.PointerEvent<HTMLElement>) => {
         const d = drag.current
         if (!d) return
-        const dx = e.clientX - d.startX, dy = e.clientY - d.startY
+        const z = getZoom()
+        const dx = (e.clientX - d.startX) / z, dy = (e.clientY - d.startY) / z
         if (Math.abs(dx) + Math.abs(dy) > 2) d.moved = true
         d.el.style.translate = `${dx}px ${dy}px`
     }
@@ -44,10 +53,19 @@ export function usePointerDrag(pxPerCm: number, onCommit: (id: string, xCm: numb
         drag.current = null
         d.el.style.translate = ''
         if (!d.moved || pxPerCm <= 0) return
-        const dxCm = (e.clientX - d.startX) / pxPerCm
-        const dyCm = (e.clientY - d.startY) / pxPerCm
+        const z = getZoom()
+        const dxCm = (e.clientX - d.startX) / z / pxPerCm
+        const dyCm = (e.clientY - d.startY) / z / pxPerCm
         onCommit(d.id, d.originXCm + dxCm, d.originYCm + dyCm)
     }
 
-    return { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp }
+    // A second finger landed (pinch zoom): drop the drag, put the sticker back.
+    const cancel = () => {
+        const d = drag.current
+        if (!d) return
+        drag.current = null
+        d.el.style.translate = ''
+    }
+
+    return { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp, cancel }
 }

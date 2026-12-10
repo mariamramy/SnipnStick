@@ -245,3 +245,20 @@ originalPng → bgRemovedPng (AI + brush) → enhancedPng → styledPng
 - Hosts often send `Vary: Origin`; match the cache with `ignoreVary: true` or offline loads fail.
 - iPad Safari can't draw a canvas above about 16.7 million pixels. Every big canvas is capped (`MAX_CANVAS_PIXELS`).
 - `navigator.storage.persist()` asks the browser not to clear IndexedDB when space runs low.
+
+## Pinch zoom (ZoomPan)
+- Zoom/pan lives in a ref and is written to the content's CSS `transform` (`translate(x,y) scale(s)`, origin top-left). State only updates when a gesture ends.
+- Zoom around a point: new offset = point − (point − old offset) × (new scale ÷ old scale). That keeps the spot under your fingers still.
+- Pointer events have a capture phase. ZoomPan listens in capture, so it sees the second finger BEFORE the sticker/brush does, swallows it, and tells the child to cancel what the first finger started.
+- Anything that converts finger movement to content movement divides by the zoom (`usePointerDrag`'s `getZoom`). `getBoundingClientRect()` already includes the zoom, so the brush and crop overlay need nothing extra.
+
+## Crop
+- A crop = rectangle (in original-photo pixels) + shape inside it (rect, ellipse, or a freehand path stored as 0..1 fractions).
+- Apply = canvas the size of the rectangle, `clip()` to the shape, draw the image shifted by −x, −y. Outside the shape stays transparent.
+- Stored against the ORIGINAL photo, so background removal and the Restore brush can apply the same crop to the untouched original.
+
+## Layers
+- Each layer's image is a hidden Sticker (`parentId` = the layered sticker). Every tool works on a layer for free: "Edit layer" just opens the normal editor on it.
+- The layered sticker's pipeline starts from the composite: layers → composite → enhance → die-cut. Padding can go on one layer, on a merged group, or around everything.
+- Saving a layer flags its parent `layersDirty`; the parent recomposes when it opens.
+- Merge = draw the chosen layers into one image, make it a new layer. Deleted/merged layer stickers stay until the editor reopens (`cleanupOrphans`), so Undo can bring them back.

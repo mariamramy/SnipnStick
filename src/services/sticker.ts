@@ -1,5 +1,6 @@
 import { v4 as uuidv4 } from 'uuid'
-import { type Sticker, type StyleSettings, type EnhancementSettings } from '../types'
+import { type Sticker, type StyleSettings, type EnhancementSettings, type CropRegion } from '../types'
+import { applyCrop, composeCrop, maskToShape } from './crop'
 import { db } from '../db/database'
 import { enhanceImage, isNeutral } from './enhancement'
 import { renderStyledImage } from './dieCutStyling'
@@ -37,6 +38,13 @@ async function rebuildDownstream(s: Sticker): Promise<Sticker> {
     return next
 }
 
+// Every save goes through here. If the sticker is a LAYER of another sticker,
+// the parent is flagged so it rebuilds its combined image next time it opens.
+async function save(s: Sticker): Promise<void> {
+    await db.stickers.put(s)
+    if (s.parentId) await db.stickers.update(s.parentId, { layersDirty: true })
+}
+
 export const stickerService = {
     async createSticker(stickerName: string, folderId: string, originalPng: Blob, widthPx: number, heightPx: number): Promise<Sticker> {
         const sticker: Sticker = {
@@ -68,7 +76,7 @@ export const stickerService = {
     },
     getCutoutImage,
     async updateSticker(sticker: Sticker): Promise<void> {
-        await db.stickers.put(sticker)
+        await save(sticker)
     },
     // Save a new cut-out (after AI removal or a brush stroke) and rebuild the later stages.
     async saveCutout(sticker: Sticker, cutout: Blob, isRawAiResult = false): Promise<Sticker> {
@@ -78,13 +86,44 @@ export const stickerService = {
             bgRemovedRawPng: isRawAiResult ? cutout : sticker.bgRemovedRawPng
         }
         const updated = await rebuildDownstream(base)
-        await db.stickers.put(updated)
+        await save(updated)
         return updated
+    },
+    // Crop the current cut-out. `region` is in cut-out pixels (what the user drew on).
+    // The crop is also stored in original-photo pixels, so background removal and
+    // the Restore brush can apply exactly the same crop to the untouched original.
+    async cropSticker(sticker: Sticker, region: CropRegion): Promise<Sticker> {
+        const cutout = await applyCrop(getCutoutImage(sticker), region)
+        const base: Sticker = {
+            ...sticker,
+            crop: composeCrop(sticker.crop, region),
+            bgRemovedPng: cutout,
+            bgRemovedRawPng: sticker.bgRemovedRawPng ? await applyCrop(sticker.bgRemovedRawPng, region) : null
+        }
+        const updated = await rebuildDownstream(base)
+        await save(updated)
+        return updated
+    },
+    // Undo every crop. The cut-out goes back to the original photo, so any
+    // background removal has to be run again.
+    async removeCrop(sticker: Sticker): Promise<Sticker> {
+        const updated = await rebuildDownstream({ ...sticker, crop: null, bgRemovedPng: null, bgRemovedRawPng: null })
+        await save(updated)
+        return updated
+    },
+    // The original photo with the sticker's crop applied. Background removal
+    // runs on this, and the Restore brush paints from it.
+    async getCroppedOriginal(sticker: Sticker): Promise<Blob> {
+        return sticker.crop ? applyCrop(sticker.originalPng, sticker.crop) : sticker.originalPng
+    },
+    // After background removal: re-apply the crop shape (the AI can fill outside an oval).
+    async maskToCrop(sticker: Sticker, image: Blob): Promise<Blob> {
+        return sticker.crop ? maskToShape(image, sticker.crop) : image
     },
     async saveEnhancement(sticker: Sticker, settings: EnhancementSettings): Promise<Sticker> {
         const base: Sticker = { ...sticker, enhancementSettings: isNeutral(settings) ? null : { ...settings } }
         const updated = await rebuildDownstream(base)
-        await db.stickers.put(updated)
+        await save(updated)
         return updated
     },
     async revertEnhancement(sticker: Sticker): Promise<Sticker> {
@@ -93,7 +132,7 @@ export const stickerService = {
     async saveStyle(sticker: Sticker, settings: StyleSettings | null): Promise<Sticker> {
         const base: Sticker = { ...sticker, styleSettings: settings ? { ...settings } : null }
         const updated = await rebuildDownstream(base)
-        await db.stickers.put(updated)
+        await save(updated)
         return updated
     },
     async moveSticker(stickerId: string, newFolderId: string): Promise<void> {
@@ -106,12 +145,30 @@ export const stickerService = {
         const s = await db.stickers.get(stickerId)
         if (!s) return undefined
         // Blobs are immutable, so sharing them between two records is safe.
-        const copy: Sticker = { ...s, id: uuidv4(), name: `${s.name} copy`, createdAt: Date.now(), tags: [...s.tags] }
+        const copy: Sticker = { ...s, id: uuidv4(), name: s.parentId ? s.name : `${s.name} copy`, createdAt: Date.now(), tags: [...s.tags] }
+        // A layered sticker needs its own copies of its layers, or editing one copy would change both.
+        if (s.layers) {
+            copy.layers = []
+            for (const layer of s.layers) {
+                const child = await stickerService.duplicateSticker(layer.stickerId)
+                if (!child) continue
+                await db.stickers.update(child.id, { parentId: copy.id })
+                copy.layers.push({ ...layer, id: uuidv4(), stickerId: child.id })
+            }
+        }
         await db.stickers.add(copy)
         return copy
     },
     async deleteSticker(stickerId: string): Promise<void> {
+        const s = await db.stickers.get(stickerId)
         await db.stickers.delete(stickerId)
+        // A layered sticker takes its hidden layer stickers with it.
+        for (const layer of s?.layers ?? []) await db.stickers.delete(layer.stickerId)
+        // A layer being deleted leaves its parent's layer list.
+        if (s?.parentId) {
+            const parent = await db.stickers.get(s.parentId)
+            if (parent?.layers) await db.stickers.update(parent.id, { layers: parent.layers.filter((l) => l.stickerId !== stickerId), layersDirty: true })
+        }
         // Remove it from any canvas too, so canvases never point at a missing sticker.
         await db.objectCanvases.toCollection().modify((c) => {
             c.placements = c.placements.filter((p) => p.stickerId !== stickerId)
@@ -130,6 +187,7 @@ export const stickerService = {
         return (await db.stickers.where('folderId').equals(id).toArray()).sort((a, b) => a.createdAt - b.createdAt)
     },
     async getAllStickers(): Promise<Sticker[]> {
-        return await db.stickers.toArray()
+        // Layers are stored as stickers too, but they are not shown in the library.
+        return (await db.stickers.toArray()).filter((s) => !s.parentId)
     }
 }

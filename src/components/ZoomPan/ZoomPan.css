@@ -1,0 +1,46 @@
+.zoom-pan {
+    position: relative;
+    max-width: 100%;
+}
+
+.zoom-pan-viewport {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    touch-action: none; /* we handle pinch and pan ourselves */
+    border-radius: 4px;
+}
+
+.zoom-pan-content {
+    transform-origin: 0 0;
+    will-change: transform;
+}
+
+.zoom-controls {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.92);
+    box-shadow: var(--shadow);
+    z-index: 5;
+}
+
+.zoom-controls button {
+    min-width: 36px;
+    height: 36px;
+    padding: 0 10px;
+    border: none;
+    box-shadow: none;
+    background: transparent;
+    font-size: 18px;
+}
+
+.zoom-controls .zoom-label { font-size: 13px; min-width: 56px; }
+
+@media (prefers-color-scheme: dark) {
+    .zoom-controls { background: rgba(26, 26, 36, 0.92); }
+}
